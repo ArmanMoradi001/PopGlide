@@ -31,7 +31,7 @@ Tiling extensions usually keep splitting the screen until every window is too sm
 - **Mouse friendly.** Focus follows the pointer, and dragging one window onto another swaps them.
 - **Multiple monitors.** Each monitor scrolls on its own. If one is unplugged, its windows move to the primary monitor.
 - **Nine workspaces**, on `Super` + `1` to `9`.
-- **Reversible.** Your GNOME settings are saved before they are changed, and restored when you disable the extension.
+- **Reversible.** `Super` + `Y` switches between scrolling columns and your original desktop, including its settings, shortcuts and built-in tiling.
 
 ### Essential shortcuts
 
@@ -71,12 +71,12 @@ gnome-extensions enable pop-shell@system76.com
 Press `Super` + `Y` to turn tiling on.
 
 - This replaces an existing installation of Pop Shell for your user, because it has the same extension ID.
-- Disable other tiling extensions first. On Ubuntu: `gnome-extensions disable tiling-assistant@ubuntu.com`
+- Ubuntu's Tiling Assistant is paused while tiling is on, and started again when you turn it off. Disable any other tiling extension first.
 - Do not use `make local-install` from the original instructions. It permanently changes your GNOME shortcuts, which this fork does not need.
 
 ### Uninstall
 
-Disable the extension first, so that your settings are restored:
+Disable the extension first, so that your settings and the original tiling are restored:
 
 ```sh
 gnome-extensions disable pop-shell@system76.com
@@ -102,7 +102,8 @@ CPU use is relative to one core.
 | --- | --- | --- |
 | Layout | Splits the focused window | Scrolling columns; the original layout is optional |
 | New windows | Tiled after they are shown | Tiled before they are shown, on GNOME 50 |
-| GNOME settings | Changed permanently by a script | Changed while enabled, then restored |
+| GNOME settings | Changed permanently by a script | Changed while tiling is on, then restored |
+| With tiling off | Keeps its own shortcuts | Your original desktop and its tiling |
 | Workspaces | Up to you | Nine, with direct shortcuts |
 | Minimizing | Allowed | Disabled for tiled windows |
 
@@ -132,7 +133,7 @@ On Wayland, log out and back in to load a new build.
 | `src/auto_tiler.ts` | Adds, removes and moves tiled windows |
 | `src/forest.ts`, `src/fork.ts` | Tile trees |
 | `src/window.ts` | A single window: size limits, borders and special cases |
-| `src/desktop_mode.ts` | Saves, changes and restores GNOME settings |
+| `src/desktop_mode.ts` | Switches GNOME settings and other tiling extensions |
 | `src/extension.ts` | Entry point and GNOME Shell events |
 
 Bug reports are most useful with your GNOME version, the applications involved, and any errors from the log.

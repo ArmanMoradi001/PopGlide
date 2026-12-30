@@ -3,6 +3,7 @@
 How to use Pop Shell with the scrolling layout. For installation, see the [README](README.md#installation).
 
 - [First steps](#first-steps)
+- [Turning it on and off](#turning-it-on-and-off)
 - [Shortcuts](#shortcuts)
 - [Mouse](#mouse)
 - [How windows are arranged](#how-windows-are-arranged)
@@ -13,13 +14,23 @@ How to use Pop Shell with the scrolling layout. For installation, see the [READM
 
 ## First steps
 
-1. Press `Super` + `Y` to turn tiling on. It stays on after you log out.
+1. Press `Super` + `Y` to turn tiling on. It stays on after you log out. Press it again to return to your normal desktop.
 2. Open a few applications. Each one gets its own tile.
 3. Move between them with `Super` + the arrow keys. With five or more windows, the view scrolls sideways to follow you.
 
 `Super` is the Windows key on most keyboards.
 
+## Turning it on and off
+
+Press `Super` + `Y`, or use the **Tile Windows** switch in the Pop Shell menu in the top bar.
+
+While tiling is off, you have your original desktop back: your own GNOME settings and shortcuts, and the tiling that comes with your system, such as dragging a window to the edge of the screen or `Super` + `←` `→`. Pop Shell only keeps `Super` + `Y` and the launcher shortcut.
+
+On Ubuntu, this includes the Tiling Assistant extension. Pop Shell pauses it while its own tiling is on, and starts it again when you turn that off. If you disabled Tiling Assistant yourself, it stays disabled.
+
 ## Shortcuts
+
+These work while tiling is on.
 
 ### Windows
 
@@ -125,7 +136,7 @@ Two more are available from a terminal:
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `scrolling-layout` | `true` | Use scrolling columns. If `false`, windows are split like in the original Pop Shell |
-| `desktop-mode` | `true` | Adjust GNOME settings while the extension is enabled, as listed below |
+| `desktop-mode` | `true` | Adjust GNOME settings while tiling is on, as listed below. If `false`, Pop Shell keeps its shortcuts while tiling is off, and does not pause Tiling Assistant |
 
 For example, to use the original layout:
 
@@ -138,16 +149,18 @@ Log out and back in afterwards.
 
 ## What changes on your desktop
 
-These GNOME settings are changed while the extension is enabled. Your own values are saved first, and restored when you disable it.
+These GNOME settings are changed while tiling is on. Your own values are saved first, and restored when you turn tiling off or disable the extension.
 
 - Windows only have a close button, and tiled windows cannot be minimized.
 - Focus follows the mouse.
 - There are nine fixed workspaces, which include every monitor.
 - `Super` + number selects a workspace instead of a dock application.
-- GNOME's own edge tiling is off.
+- GNOME's own edge tiling is off, and the Tiling Assistant extension is paused.
 - Some GNOME shortcuts are replaced by the ones above.
 
-To turn everything off:
+Empty workspaces disappear when you turn tiling off, because GNOME manages them again.
+
+To also remove the Pop Shell icon and its shortcuts, disable the extension:
 
 ```sh
 gnome-extensions disable pop-shell@system76.com
@@ -157,10 +170,12 @@ gnome-extensions disable pop-shell@system76.com
 
 **Windows are not tiled.** Press `Super` + `Y`. If one window is not tiled, focus it and press `Super` + `G`.
 
-**Two extensions seem to compete.** Disable other tiling extensions. On Ubuntu:
+**Two extensions seem to compete.** Tiling Assistant is paused automatically. Disable any other tiling extension yourself.
+
+**The original tiling did not come back after uninstalling.** Tiling has to be turned off before Pop Shell is removed. To start Tiling Assistant by hand:
 
 ```sh
-gnome-extensions disable tiling-assistant@ubuntu.com
+gnome-extensions enable tiling-assistant@ubuntu.com
 ```
 
 **An update has no effect.** On Wayland, GNOME only loads new extension code after you log out and back in.
