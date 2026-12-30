@@ -348,6 +348,8 @@ export class ShellWindow {
 
             if (this.is_desktop()) return false;
 
+            if (this.is_splash()) return ext.auto_tiler?.strips != null;
+
             const role = this.meta.get_role();
 
             // Quake-style terminals such as Tilix's quake mode.
@@ -402,10 +404,25 @@ export class ShellWindow {
         );
     }
 
+    /** An image of a fixed size, which is shown while an application is loading */
+    is_splash(): boolean {
+        return this.meta.window_type === Meta.WindowType.SPLASHSCREEN;
+    }
+
+    /** Firefox opens this before its actual window */
+    is_profile_chooser(): boolean {
+        const wm_class = this.meta.get_wm_class();
+        return wm_class !== null && /^firefox/i.test(wm_class) && !this.title().includes('Mozilla Firefox');
+    }
+
     /** The smallest size that the window can have */
     min_size(): [number, number] {
+        // This is centered on its tile instead
+        if (this.is_splash()) return [0, 0];
+
         const meta: any = this.meta;
-        const wm_class = this.meta.get_wm_class();
+        // The profile chooser is smaller than other windows of its class
+        const wm_class = this.is_profile_chooser() ? null : this.meta.get_wm_class();
         let [width, height] = [0, 0];
 
         const [known, min_width, min_height] = meta.get_min_size?.() ?? [false, 0, 0];
@@ -437,7 +454,7 @@ export class ShellWindow {
             this.fit_check = null;
 
             const tile = this.tile_rect;
-            if (!tile || !this.actor_exists() || this.is_maximized()) return false;
+            if (!tile || !this.actor_exists() || this.is_splash() || this.is_maximized()) return false;
             if (this.meta.is_fullscreen() || this.ext.grab_op !== null) return false;
 
             const { width, height } = this.rect();
@@ -518,6 +535,14 @@ export class ShellWindow {
         }
 
         const clone = Rect.Rectangle.from_meta(rect);
+        if (this.is_splash()) {
+            const { width, height } = this.rect();
+            clone.x += Math.round((clone.width - width) / 2);
+            clone.y += Math.round((clone.height - height) / 2);
+            clone.width = width;
+            clone.height = height;
+        }
+
         const meta = this.meta;
         const actor = meta.get_compositor_private();
 
@@ -618,6 +643,7 @@ export class ShellWindow {
                     this.ext.focus_window() == this &&
                     this.in_view &&
                     !this.sliding &&
+                    !this.is_splash() &&
                     !this.meta.is_fullscreen() &&
                     (!this.is_single_max_screen() || this.is_snap_edge()) &&
                     !this.meta.minimized

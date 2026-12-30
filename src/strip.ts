@@ -66,12 +66,35 @@ export class Strips {
         }
 
         const tiles = this.tiles(strip);
-        const position = after ? this.position(tiles, after) : -1;
-        tiles.splice(position === -1 ? tiles.length : position + 1, 0, Node.Node.window(win.entity));
+        const tile = Node.Node.window(win.entity);
+        const placeholder = after ? -1 : tiles.findIndex((tile) => this.is_placeholder(ext, tile, win));
+
+        if (placeholder === -1) {
+            const position = after ? this.position(tiles, after) : -1;
+            tiles.splice(position === -1 ? tiles.length : position + 1, 0, tile);
+        } else {
+            // A splash screen stays where it is until it closes, and others move out of the way
+            const splash = this.window_of(ext, tiles[placeholder]);
+            tiles.splice(placeholder, splash?.is_splash() ? 1 : 0, tile);
+            if (splash?.is_splash()) {
+                this.tiler.attached.remove(splash.entity);
+                splash.tile_rect = null;
+            }
+        }
 
         this.rebuild(ext, strip, tiles);
         this.scroll_to(strip, win.entity);
         this.layout(ext, strip);
+    }
+
+    /** Whether a tile belongs to a window which is about to be succeeded by a new window */
+    private is_placeholder(ext: Ext, tile: Node.Node, win: ShellWindow): boolean {
+        if (tile.inner.kind !== 2 || !win.awaiting_first_frame) return false;
+
+        const other = ext.windows.get(tile.inner.entity);
+        if (!other || other === win) return false;
+
+        return other.is_splash() || (other.is_profile_chooser() && other.meta.get_wm_class() === win.meta.get_wm_class());
     }
 
     /** Removes a window. The tiles after it move forward to fill the gap. */

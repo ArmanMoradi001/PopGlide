@@ -291,7 +291,7 @@ export class Ext extends Ecs.System<ExtEvent> {
             const wins = new Array();
 
             for (const window of this.tab_list(Meta.TabList.NORMAL, null)) {
-                const string = window.window_app.get_id();
+                const string = window.window_app?.get_id();
                 wins.push([window.entity, window.title(), window.name(this), string ? string : '']);
             }
 
@@ -2730,17 +2730,20 @@ export class Ext extends Ecs.System<ExtEvent> {
             if (!actor) return null;
 
             let window_app: any, name: string;
+            const is_splash =
+                (meta as any).get_window_type() === Meta.WindowType.SPLASHSCREEN && this.auto_tiler?.strips != null;
 
             try {
                 window_app = Window.window_tracker.get_window_app(meta);
                 name = window_app.get_name().replace(/&/g, '&amp;');
             } catch (e) {
-                return null;
+                if (!is_splash) return null;
+                name = meta.get_title() ?? 'splash';
             }
 
-            // Only permit normal, dialog, and modal dialogs
+            // Only permit normal, dialog, and modal dialogs, and splash screens
             const window_type = (meta as any).get_window_type();
-            if (window_type !== 0 && window_type !== 3 && window_type !== 4) {
+            if (window_type !== 0 && window_type !== 3 && window_type !== 4 && !is_splash) {
                 return null;
             }
 
@@ -2765,7 +2768,10 @@ export class Ext extends Ecs.System<ExtEvent> {
                 });
             };
 
-            if (this.auto_tiler && !win.meta.minimized && win.is_tilable(this)) {
+            if (this.auto_tiler && win.is_splash()) {
+                // Raised by itself, and does not take the focus
+                if (!this.init) this.auto_tiler.auto_tile(this, win, false, [this.active_monitor(), win.workspace_id()]);
+            } else if (this.auto_tiler && !win.meta.minimized && win.is_tilable(this)) {
                 let id = actor.connect('first-frame', () => {
                     actor.disconnect(id);
 

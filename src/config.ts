@@ -44,7 +44,8 @@ export const DEFAULT_FLOAT_RULES: Array<FloatRule> = [
     { class: 'Steam', title: '^.*(Guard|Login).*' },
     { class: 'TelegramDesktop', title: 'Media viewer' },
     { class: 'Zotero', title: 'Quick Format Citation' },
-    { class: 'firefox', title: '^(?!.*Mozilla Firefox).*$' },
+    // Picture-in-Picture and other auxiliary windows, but not the profile chooser
+    { class: 'firefox', title: '^(?!.*Firefox).*$' },
     { class: 'gnome-screenshot' },
     { class: 'ibus-.*' },
     { class: 'jetbrains-toolbox' },
