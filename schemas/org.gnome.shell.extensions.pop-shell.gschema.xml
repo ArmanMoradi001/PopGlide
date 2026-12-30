@@ -291,13 +291,18 @@
 
         <key type="b" name="desktop-mode">
             <default>true</default>
-            <summary>Adjust desktop settings for tiling while enabled</summary>
-            <description>Disables minimizing, enables focus following the mouse, and assigns workspaces to number keys. Previous settings are restored when the extension is disabled.</description>
+            <summary>Adjust desktop settings while tiling is turned on</summary>
+            <description>Disables minimizing, enables focus following the mouse, assigns workspaces to number keys, and pauses other tiling extensions. All of this is reverted when tiling is turned off.</description>
         </key>
 
         <key type="s" name="saved-desktop-settings">
             <default>''</default>
-            <summary>Desktop settings to restore when the extension is disabled</summary>
+            <summary>Desktop settings to restore when tiling is turned off</summary>
+        </key>
+
+        <key type="as" name="paused-extensions">
+            <default>[]</default>
+            <summary>Extensions to enable again when tiling is turned off</summary>
         </key>
 
         <key type="b" name="scrolling-layout">

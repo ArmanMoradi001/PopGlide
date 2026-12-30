@@ -80,6 +80,8 @@ import { PACKAGE_VERSION } from 'resource:///org/gnome/shell/misc/config.js';
 import * as Tags from './tags.js';
 import { get_current_path } from './paths.js';
 
+const UUID = 'pop-shell@system76.com';
+
 const STYLESHEET_PATHS = ['light', 'dark', 'highcontrast'].map(stylesheet_path);
 const STYLESHEETS = STYLESHEET_PATHS.map((path) => Gio.File.new_for_path(path));
 const GNOME_VERSION = PACKAGE_VERSION;
@@ -109,8 +111,12 @@ export class Ext extends Ecs.System<ExtEvent> {
     /** Mechanism for managing keybindings */
     keybindings: Keybindings.Keybindings = new Keybindings.Keybindings(this);
 
+    private shortcuts_enabled: boolean = false;
+
     /** Manage interactions with GSettings */
     settings: Settings.ExtensionSettings = new Settings.ExtensionSettings();
+
+    desktop_mode: desktop_mode.DesktopMode = new desktop_mode.DesktopMode(this.settings, UUID);
 
     // Widgets
 
@@ -2263,7 +2269,8 @@ export class Ext extends Ecs.System<ExtEvent> {
     }
 
     auto_tile_off() {
-        this.settings.set_edge_tiling(true);
+        this.tiler.exit(this);
+        if (!this.settings.desktop_mode()) this.settings.set_edge_tiling(true);
         this.hide_all_borders();
 
         if (this.auto_tiler) {
@@ -2276,14 +2283,28 @@ export class Ext extends Ecs.System<ExtEvent> {
 
             this.button.icon.gicon = this.button_gio_icon_auto_off; // type: Gio.Icon
 
+            this.update_shortcuts();
+            this.desktop_mode.set_active(false);
+
             if (this.settings.active_hint()) {
                 this.show_border_on_focused();
             }
         }
     }
 
+    /** With tiling turned off, the shortcuts are returned to the desktop */
+    update_shortcuts(enable: boolean = this.auto_tiler !== null || !this.settings.desktop_mode()) {
+        if (enable === this.shortcuts_enabled) return;
+        this.shortcuts_enabled = enable;
+
+        const { global, window_focus } = this.keybindings;
+        if (enable) this.keybindings.enable(global).enable(window_focus);
+        else this.keybindings.disable(global).disable(window_focus);
+    }
+
     auto_tile_on() {
-        this.settings.set_edge_tiling(false);
+        this.desktop_mode.set_active(true);
+        if (!this.settings.desktop_mode()) this.settings.set_edge_tiling(false);
         this.hide_all_borders();
 
         if (indicator) indicator.toggle_tiled.setToggleState(true);
@@ -2299,6 +2320,7 @@ export class Ext extends Ecs.System<ExtEvent> {
         );
 
         this.auto_tiler = tiler;
+        this.update_shortcuts();
 
         this.settings.set_tile_by_default(true);
         this.button.icon.gicon = this.button_gio_icon_auto_on; // type: Gio.Icon
@@ -2906,8 +2928,6 @@ export default class PopShellExtension extends Extension {
             return;
         }
 
-        desktop_mode.apply(ext.settings);
-
         ext.injections_add();
         ext.signals_attach();
 
@@ -2920,10 +2940,14 @@ export default class PopShellExtension extends Extension {
             panel.addToStatusArea('pop-shell', indicator.button);
         }
 
-        ext.keybindings.enable(ext.keybindings.global).enable(ext.keybindings.window_focus);
+        ext.keybindings.enable(ext.keybindings.always);
 
         if (ext.settings.tile_by_default()) {
             ext.auto_tile_on();
+        } else {
+            // Tiling may have been on when the last session ended unexpectedly
+            ext.desktop_mode.set_active(false);
+            ext.update_shortcuts();
         }
     }
     disable() {
@@ -2945,7 +2969,8 @@ export default class PopShellExtension extends Extension {
 
             layoutManager.removeChrome(ext.overlay);
 
-            ext.keybindings.disable(ext.keybindings.global).disable(ext.keybindings.window_focus);
+            ext.update_shortcuts(false);
+            ext.keybindings.disable(ext.keybindings.always);
 
             if (ext.auto_tiler) {
                 ext.auto_tiler.destroy(ext);
@@ -2953,7 +2978,7 @@ export default class PopShellExtension extends Extension {
             }
 
             _hide_skip_taskbar_windows();
-            desktop_mode.restore(ext.settings);
+            if (!desktop_mode.is_restarting(UUID)) ext.desktop_mode.set_active(false);
 
             // Windows that are opened while disabled need to be found when enabled again
             ext.init = true;

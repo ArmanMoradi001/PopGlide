@@ -6,6 +6,8 @@ import Shell from 'gi://Shell';
 import Meta from 'gi://Meta';
 
 export class Keybindings {
+    /** Available even if tiling is turned off */
+    always: Object;
     global: Object;
     window_focus: Object;
 
@@ -13,8 +15,12 @@ export class Keybindings {
 
     constructor(ext: Ext) {
         this.ext = ext;
-        this.global = {
+        this.always = {
             'activate-launcher': () => ext.window_search.open(ext),
+            'toggle-tiling': () => ext.toggle_tiling(),
+        };
+
+        this.global = {
             'tile-enter': () => ext.tiler.enter(ext),
         };
 
@@ -36,8 +42,6 @@ export class Keybindings {
             },
 
             'toggle-floating': () => ext.auto_tiler?.toggle_floating(ext),
-
-            'toggle-tiling': () => ext.toggle_tiling(),
 
             'toggle-stacking-global': () => ext.auto_tiler?.toggle_stacking(ext),
 

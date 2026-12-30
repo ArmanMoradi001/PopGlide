@@ -4,6 +4,11 @@ import * as settings from './settings.js';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { PACKAGE_VERSION } from 'resource:///org/gnome/shell/misc/config.js';
+
+const SHELL_VERSION = Number.parseInt(PACKAGE_VERSION);
+
 /** Number of fixed workspaces, one for each number key. */
 export const WORKSPACES = 9;
 
@@ -19,7 +24,23 @@ const MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
 const DOCK = 'org.gnome.shell.extensions.dash-to-dock';
 const POP_SHELL = 'org.gnome.shell.extensions.pop-shell';
 
-/** Desktop settings which apply for as long as the extension is enabled: schema, key, GVariant text */
+const PAUSED = 'paused-extensions';
+
+/** Extensions which also tile windows, and use the same shortcuts and settings */
+const RIVALS = ['tiling-assistant@ubuntu.com', 'tiling-assistant@leleat-on-github'];
+
+/** Values of `ExtensionState` in GNOME Shell */
+const ACTIVE = 1;
+const TRANSITIONAL = [7, 8];
+
+const DISABLED = 'disabled-extensions';
+
+/** Time given to GNOME Shell for starting or stopping extensions, before checking on them */
+const SETTLE_MS = 150;
+
+const MAX_ATTEMPTS = 30;
+
+/** Desktop settings which apply for as long as tiling is turned on: schema, key, GVariant text */
 const OVERRIDES: Array<[string, string, string]> = [
     // Windows are tiled, so they are neither minimized nor opened maximized
     [WM_PREFS, 'button-layout', "':close'"],
@@ -88,13 +109,11 @@ function parse(text: string, like: any): any {
 
 /** Records the current desktop settings, and then overrides them.
  *
- * Values that were already saved are kept, as that means the extension was not disabled
+ * Values that were already saved are kept, as that means tiling was not turned off
  * before the last session ended, and so the current values are our own.
  */
-export function apply(ext_settings: settings.ExtensionSettings) {
+function apply(ext_settings: settings.ExtensionSettings) {
     const ext: any = ext_settings.ext;
-    if (!ext_settings.desktop_mode()) return;
-
     const saved = load(ext);
     const pending: Array<() => void> = [];
 
@@ -124,7 +143,7 @@ export function apply(ext_settings: settings.ExtensionSettings) {
 }
 
 /** Restores the desktop settings to what they were before `apply` */
-export function restore(ext_settings: settings.ExtensionSettings) {
+function restore(ext_settings: settings.ExtensionSettings) {
     const ext: any = ext_settings.ext;
     const saved = load(ext);
 
@@ -146,4 +165,127 @@ export function restore(ext_settings: settings.ExtensionSettings) {
     }
 
     ext.reset(SAVED);
+}
+
+function extension_state(uuid: string): number | null {
+    return (Main as any).extensionManager.lookup(uuid)?.state ?? null;
+}
+
+/** Whether an extension is only disabled for a moment, because one that was enabled before it is being disabled */
+export function is_restarting(uuid: string): boolean {
+    // Older versions of GNOME Shell have no state for an extension that is being disabled
+    return SHELL_VERSION >= 46 && extension_state(uuid) === ACTIVE;
+}
+
+/** Switches between the desktop settings for tiling, and those of the user.
+ *
+ * Other tiling extensions override some of the same settings. They have to be stopped before the settings are
+ * saved, and may only start after the settings were restored. As extensions start and stop asynchronously, only
+ * one change is made at a time, and the latest request is applied once it has completed.
+ */
+export class DesktopMode {
+    private settings: settings.ExtensionSettings;
+
+    private uuid: string;
+
+    /** Whether tiling is turned on */
+    private active: boolean = false;
+
+    private source: number | null = null;
+
+    /** Remaining attempts at stopping or starting other extensions */
+    private attempts: number = 0;
+
+    constructor(ext_settings: settings.ExtensionSettings, uuid: string) {
+        this.settings = ext_settings;
+        this.uuid = uuid;
+    }
+
+    set_active(active: boolean) {
+        this.active = active;
+        this.attempts = MAX_ATTEMPTS;
+
+        // Applied immediately if possible, so that windows are not arranged twice
+        if (!this.in_transition()) {
+            if (!this.wants_tiling()) restore(this.settings);
+            else if (this.running_rivals().length === 0) apply(this.settings);
+        }
+
+        this.schedule(SETTLE_MS);
+    }
+
+    private wants_tiling(): boolean {
+        return this.active && this.settings.desktop_mode();
+    }
+
+    private running_rivals(): Array<string> {
+        return RIVALS.filter((uuid) => extension_state(uuid) === ACTIVE);
+    }
+
+    /** Whether GNOME Shell is currently starting or stopping an extension that matters to us */
+    private in_transition(): boolean {
+        return [this.uuid, ...RIVALS].some((uuid) => TRANSITIONAL.includes(extension_state(uuid) ?? 0));
+    }
+
+    private schedule(delay: number) {
+        if (this.source !== null) GLib.source_remove(this.source);
+        this.source = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this.source = null;
+            this.update();
+            return false;
+        });
+    }
+
+    private update() {
+        const ext: any = this.settings.ext;
+
+        if (this.attempts > 0 && this.in_transition()) {
+            this.attempts -= 1;
+            this.schedule(SETTLE_MS);
+            return;
+        }
+
+        const paused: Array<string> = ext.get_strv(PAUSED);
+
+        if (this.wants_tiling()) {
+            const rivals = this.running_rivals();
+            if (rivals.length === 0 || this.attempts === 0) {
+                apply(this.settings);
+                return;
+            }
+
+            ext.set_strv(PAUSED, [...new Set([...paused, ...rivals])]);
+            this.set_blocked(rivals, true);
+        } else {
+            restore(this.settings);
+
+            const stopped = paused.filter((uuid) => ![null, ACTIVE].includes(extension_state(uuid)));
+            if (stopped.length === 0 || this.attempts === 0) {
+                if (paused.length > 0) ext.reset(PAUSED);
+                return;
+            }
+
+            this.set_blocked(stopped, false);
+        }
+
+        // Verifies the result
+        this.attempts -= 1;
+        this.schedule(SETTLE_MS);
+    }
+
+    /** Stops or starts extensions, through the list of extensions that are disabled regardless of being enabled.
+     *
+     * The methods of the extension manager change two settings at once. GNOME Shell handles each on its own, and
+     * may lose track of which extensions are enabled when these overlap.
+     */
+    private set_blocked(uuids: Array<string>, block: boolean) {
+        const shell: any = (global as any).settings;
+        const disabled: Array<string> = shell.get_strv(DISABLED);
+        const others = disabled.filter((uuid) => !uuids.includes(uuid));
+        const wanted = block ? [...others, ...uuids] : others;
+
+        // The setting is already as wanted, but was not followed. It is changed back first, to be noticed.
+        const unchanged = uuids.every((uuid) => disabled.includes(uuid) === block);
+        shell.set_strv(DISABLED, unchanged ? (block ? others : [...others, ...uuids]) : wanted);
+    }
 }
