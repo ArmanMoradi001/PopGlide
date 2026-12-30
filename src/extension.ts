@@ -23,6 +23,7 @@ import * as stack from './stack.js';
 import * as add_exception from './dialog_add_exception.js';
 import * as exec from './executor.js';
 import * as dbus_service from './dbus_service.js';
+import * as desktop_mode from './desktop_mode.js';
 import * as scheduler from './scheduler.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import type { Entity } from './ecs.js';
@@ -40,6 +41,7 @@ const wom = global.workspace_manager;
 const Movement = movement.Movement;
 
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
 import Shell from 'gi://Shell';
@@ -125,6 +127,12 @@ export class Ext extends Ecs.System<ExtEvent> {
 
     /** Animate window movements */
     animate_windows: boolean = true;
+
+    /** New windows which will be tiled once they are configured */
+    awaiting_configure: WeakSet<Meta.Window> = new WeakSet();
+
+    /** True while tiling windows that were already open */
+    arranging: boolean = false;
 
     button: any = null;
     button_gio_icon_auto_on: any = null;
@@ -333,8 +341,10 @@ export class Ext extends Ecs.System<ExtEvent> {
                     actor.remove_all_transitions();
                     const { x, y, width, height } = movement;
 
+                    window.requested_rect = Rect.Rectangle.from_meta(movement);
                     window.meta.move_resize_frame(true, x, y, width, height);
-                    window.meta.move_frame(true, x, y);
+                    // On Wayland this would move the window before it has resized
+                    if (!utils.is_wayland()) window.meta.move_frame(true, x, y);
 
                     this.monitors.insert(window.entity, [win.meta.get_monitor(), win.workspace_id()]);
 
@@ -358,7 +368,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                         break;
 
                     case WindowEvent.Size:
-                        if (this.auto_tiler && !win.is_maximized() && !win.meta.is_fullscreen()) {
+                        if (this.auto_tiler && !win.is_maximized() && !win.meta.is_fullscreen() && win.needs_reflow()) {
                             this.auto_tiler.reflow(this, win.entity);
                         }
                         break;
@@ -372,7 +382,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                             let attachment = this.auto_tiler.attached.get(win.entity);
                             if (attachment) {
                                 if (!win.meta.is_fullscreen()) {
-                                    let fork = this.auto_tiler.forest.forks.get(win.entity);
+                                    let fork = this.auto_tiler.forest.forks.get(attachment);
                                     if (fork) {
                                         this.auto_tiler.reflow(this, win.entity);
                                     }
@@ -833,8 +843,8 @@ export class Ext extends Ecs.System<ExtEvent> {
             const entity = this.auto_tiler.attached.get(win);
             if (entity) {
                 const fork = this.auto_tiler.forest.forks.get(entity);
-                if (fork?.right?.is_window(win)) {
-                    const entity = fork.right.inner.kind === 3 ? fork.right.inner.entities[0] : fork.right.inner.entity;
+                if (fork?.right?.is_window(win) && fork.left.inner.kind !== 1) {
+                    const entity = fork.left.inner.kind === 3 ? fork.left.inner.entities[0] : fork.left.inner.entity;
 
                     this.windows.with(entity, (sibling) => sibling.activate());
                 }
@@ -943,7 +953,7 @@ export class Ext extends Ecs.System<ExtEvent> {
             if (!this.auto_tiler.attached.contains(window)) {
                 this.windows.with(window, (w) => {
                     if (w.prev_rect === null) {
-                        w.prev_rect = w.meta.get_frame_rect();
+                        w.prev_rect = w.awaiting_first_frame ? this.floating_rect() : w.meta.get_frame_rect();
                     }
                 });
             }
@@ -954,6 +964,7 @@ export class Ext extends Ecs.System<ExtEvent> {
 
     on_tile_detach(win: Entity) {
         this.windows.with(win, (window) => {
+            window.tile_rect = null;
             if (window.prev_rect && !window.ignore_detach) {
                 this.register(Events.window_move(this, window, window.prev_rect));
                 window.prev_rect = null;
@@ -1340,7 +1351,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                     }
                 }
 
-                if (nearest_window === null) {
+                if (nearest_window === null || auto_tiler.is_full(this, [monitor, index])) {
                     auto_tiler.attach_to_workspace(this, win, [monitor, index]);
                 } else {
                     auto_tiler.attach_to_window(this, nearest_window, win, { src }, false);
@@ -1583,6 +1594,12 @@ export class Ext extends Ecs.System<ExtEvent> {
 
     /** Handle window minimization notifications */
     on_minimize(win: Window.ShellWindow) {
+        // There is no way to minimize a tile
+        if (this.auto_tiler && this.settings.desktop_mode() && win.is_tilable(this)) {
+            if (win.meta.minimized) win.meta.unminimize();
+            return;
+        }
+
         if (this.focus_window() == win && this.settings.active_hint()) {
             if (win.meta.minimized) {
                 win.hide_border();
@@ -1722,7 +1739,8 @@ export class Ext extends Ecs.System<ExtEvent> {
     }
 
     on_workspace_added(_number: number) {
-        this.ignore_display_update = true;
+        // Fixed workspaces are only added once, so there would be no update to ignore
+        this.ignore_display_update = this.settings.dynamic_workspaces();
     }
 
     /** Handle workspace change events */
@@ -2037,6 +2055,7 @@ export class Ext extends Ecs.System<ExtEvent> {
         });
 
         this.connect(display, 'window_created', (_, window: Meta.Window) => {
+            this.connect_initial_configure(window);
             this.register({ tag: 3, window });
         });
 
@@ -2109,8 +2128,12 @@ export class Ext extends Ecs.System<ExtEvent> {
         // Post-init
 
         if (this.init) {
+            // Windows may be known already if the extension was disabled and enabled again
+            const known = new Set<Meta.Window>();
+            for (const window of this.windows.values()) known.add(window.meta);
+
             for (const window of this.tab_list(Meta.TabList.NORMAL, null)) {
-                this.register({ tag: 3, window: window.meta });
+                if (!known.has(window.meta)) this.register({ tag: 3, window: window.meta });
             }
 
             this.register_fn(() => (this.init = false));
@@ -2160,6 +2183,17 @@ export class Ext extends Ecs.System<ExtEvent> {
     /** Switch to a workspace by its index */
     switch_to_workspace(id: number) {
         this.workspace_by_id(id)?.activate(global.get_current_time());
+    }
+
+    /** Moves the focused window to a workspace by its index, and follows it */
+    move_to_workspace(id: number) {
+        const win = this.focus_window();
+        if (!win || !this.workspace_by_id(id) || win.workspace_id() === id) return;
+
+        win.meta.change_workspace_by_index(id, false);
+
+        // After the event for the workspace change was handled, as that may move it to another workspace
+        this.register_fn(() => win.activate(false));
     }
 
     stop_launcher_services() {
@@ -2252,31 +2286,23 @@ export class Ext extends Ecs.System<ExtEvent> {
         this.settings.set_tile_by_default(true);
         this.button.icon.gicon = this.button_gio_icon_auto_on; // type: Gio.Icon
 
-        for (const window of this.windows.values()) {
-            if (window.is_tilable(this)) {
-                let actor = window.meta.get_compositor_private();
-                if (actor) {
-                    if (!window.meta.minimized) {
-                        tiler.auto_tile(this, window, true);
+        this.arranging = true;
+        try {
+            for (const window of this.windows.values()) {
+                if (window.is_tilable(this)) {
+                    let actor = window.meta.get_compositor_private();
+                    if (actor) {
+                        if (!window.meta.minimized) {
+                            tiler.auto_tile(this, window, true);
+                        }
                     }
                 }
             }
+        } finally {
+            this.arranging = false;
         }
 
         this.register_fn(() => this.switch_to_workspace(original));
-    }
-
-    /** Calls a function once windows are no longer queued for movement. */
-    schedule_idle(func: () => boolean): boolean {
-        if (!this.movements.is_empty()) {
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
-                if (!this.movements.is_empty()) return true;
-                return func();
-            });
-        } else {
-            func();
-        }
-        return false;
     }
 
     should_ignore_workspace(monitor: number): boolean {
@@ -2547,6 +2573,96 @@ export class Ext extends Ecs.System<ExtEvent> {
         }
     }
 
+    /** Tiles a new window before it is shown, so that it does not have to be resized afterwards.
+     *
+     * This requires the `configure` signal of recent GNOME versions. In others, windows are tiled on
+     * their first frame.
+     */
+    private connect_initial_configure(meta: Meta.Window) {
+        if (!GObject.signal_lookup('configure', (Meta.Window as any).$gtype)) return;
+
+        // X11 windows are not configured by the compositor
+        if ((meta as any).get_client_type?.() !== 0) return;
+
+        this.awaiting_configure.add(meta);
+
+        // Covers windows that ask to be maximized, as those are not always configured first
+        const actor = meta.get_compositor_private();
+        const frame_id = actor?.connect('first-frame', () => {
+            actor.disconnect(frame_id as number);
+
+            this.awaiting_configure.delete(meta);
+
+            const win = this.get_window(meta);
+            if (!win || !this.auto_tiler || meta.is_fullscreen() || !win.is_tilable(this)) return;
+
+            if (!this.auto_tiler.attached.contains(win.entity)) {
+                this.auto_tiler.auto_tile(this, win, this.init);
+            } else if (this.settings.desktop_mode() && win.is_maximized()) {
+                this.auto_tiler.reflow(this, win.entity);
+            }
+        });
+
+        const id = meta.connect('configure', (_: any, config: any) => {
+            meta.disconnect(id);
+            this.awaiting_configure.delete(meta);
+
+            try {
+                if (!config.get_is_initial() || config.get_is_fullscreen()) return;
+
+                const win = this.get_window(meta);
+                if (!win || !this.auto_tiler || win.is_maximized() || !win.is_tilable(this)) return;
+                if (this.auto_tiler.attached.contains(win.entity)) return;
+
+                win.awaiting_first_frame = true;
+
+                // Windows on an inactive workspace do not draw a first frame, but do get a size
+                const size_id = meta.connect('size-changed', () => {
+                    meta.disconnect(size_id);
+                    this.register_fn(() => this.on_initial_size(win));
+                });
+
+                // It has yet to be assigned to a monitor, but will open on the active one
+                this.auto_tiler.auto_tile(this, win, this.init, [this.active_monitor(), win.workspace_id()]);
+
+                if (win.tile_rect) {
+                    const { x, y, width, height } = win.tile_rect;
+                    // `set_rect` does not receive the correct values from GJS
+                    config.set_position(x, y);
+                    config.set_size(width, height);
+                    win.requested_rect = win.tile_rect.clone();
+                }
+            } catch (why) {
+                log.error(`failed to tile window before it was shown: ${why}`);
+            }
+        });
+    }
+
+    /** Applies changes that were made to the tile of a window while it had yet to be shown */
+    private on_initial_size(win: Window.ShellWindow) {
+        if (!win.awaiting_first_frame || !win.actor_exists()) return;
+        win.awaiting_first_frame = false;
+
+        const fork_entity = this.auto_tiler?.attached.get(win.entity);
+        if (!this.auto_tiler || !fork_entity) return;
+
+        this.monitors.insert(win.entity, [win.meta.get_monitor(), win.workspace_id()]);
+        const fork = this.auto_tiler.forest.forks.get(fork_entity);
+        if (fork) this.auto_tiler.tile(this, fork, fork.area);
+    }
+
+    /** Area for windows that are made floating, but never had an area of their own */
+    private floating_rect(): Rectangle {
+        const area = this.monitor_work_area(this.active_monitor());
+        const [width, height] = [Math.round(area.width * 0.6), Math.round(area.height * 0.6)];
+        return new Rect.Rectangle([
+            area.x + Math.round((area.width - width) / 2),
+            area.y + Math.round((area.height - height) / 2),
+            width,
+            height,
+        ]);
+    }
+
     /// Fetches the window entity which is associated with the metacity window metadata.
     window_entity(meta: Meta.Window | null): Entity | null {
         if (!meta) return null;
@@ -2593,24 +2709,28 @@ export class Ext extends Ecs.System<ExtEvent> {
             this.monitors.insert(entity, [win.meta.get_monitor(), win.workspace_id()]);
 
             const grab_focus = () => {
-                this.schedule_idle(() => {
+                // Movements which are already queued will be handled first
+                this.register_fn(() => {
                     this.windows.with(entity, (window) => {
                         window.meta.raise();
                         window.meta.unminimize();
                         window.activate(false);
                     });
-
-                    return false;
                 });
             };
 
             if (this.auto_tiler && !win.meta.minimized && win.is_tilable(this)) {
                 let id = actor.connect('first-frame', () => {
-                    this.auto_tiler?.auto_tile(this, win, this.init);
-                    grab_focus();
                     actor.disconnect(id);
+
+                    this.on_initial_size(win);
+                    if (!this.auto_tiler?.attached.contains(win.entity)) {
+                        this.auto_tiler?.auto_tile(this, win, this.init);
+                    }
+
+                    grab_focus();
                 });
-            } else {
+            } else if (!this.init) {
                 grab_focus();
             }
         }
@@ -2702,6 +2822,8 @@ export default class PopShellExtension extends Extension {
             return;
         }
 
+        desktop_mode.apply(ext.settings);
+
         ext.injections_add();
         ext.signals_attach();
 
@@ -2747,6 +2869,10 @@ export default class PopShellExtension extends Extension {
             }
 
             _hide_skip_taskbar_windows();
+            desktop_mode.restore(ext.settings);
+
+            // Windows that are opened while disabled need to be found when enabled again
+            ext.init = true;
         }
 
         if (indicator) {

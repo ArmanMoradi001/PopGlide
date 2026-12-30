@@ -76,9 +76,23 @@ export class ShellWindow {
 
     prev_rect: null | Rectangular = null;
 
+    /** The area assigned to this window by the auto-tiler */
+    tile_rect: null | Rectangle = null;
+
+    /** The area which was last requested from the window */
+    requested_rect: null | Rectangle = null;
+
+    /** True while the window has been assigned a tile, but has yet to be shown */
+    awaiting_first_frame: boolean = false;
+
+    /** Tile and window areas from the last time that the window did not fit its tile */
+    private misfit: string = '';
+
     window_app: any;
 
     private was_hidden: boolean = false;
+
+    private was_max_screen: boolean = false;
 
     private extra: X11Info = {
         normal_hints: new OnceCell(),
@@ -354,12 +368,30 @@ export class ShellWindow {
         return xid ? xprop.may_decorate(xid) : false;
     }
 
+    /** Whether the window has a different area than its tile, and has not already refused that tile. */
+    needs_reflow(): boolean {
+        if (this.tile_rect === null) return true;
+
+        const rect = this.rect();
+        if (rect.eq(this.tile_rect)) return false;
+
+        const misfit = `${this.tile_rect.fmt()} ${rect.fmt()}`;
+        if (misfit === this.misfit) return false;
+
+        this.misfit = misfit;
+        return true;
+    }
+
     move(ext: Ext, rect: Rectangular, on_complete?: () => void) {
-        if (!this.same_workspace() && this.is_maximized()) {
+        // The tile will be applied when the window is shown
+        if (this.awaiting_first_frame) {
+            if (on_complete) ext.register_fn(on_complete);
             return;
         }
 
-        this.hide_border();
+        if (!this.same_workspace() && this.is_maximized()) {
+            return;
+        }
 
         const max_width = ext.settings.max_window_width();
         if (max_width > 0 && rect.width > max_width) {
@@ -372,6 +404,15 @@ export class ShellWindow {
         const actor = meta.get_compositor_private();
 
         if (actor) {
+            // Already there, and not on its way to somewhere else
+            if (!this.is_maximized() && this.requested_rect?.eq(clone) && this.rect().eq(clone)) {
+                ext.movements.remove(this.entity);
+                if (on_complete) ext.register_fn(on_complete);
+                return;
+            }
+
+            this.hide_border();
+
             if (this.is_maximized()) {
                 meta.unmaximize(Meta.MaximizeFlags.BOTH);
             }
@@ -446,7 +487,7 @@ export class ShellWindow {
     }
 
     show_border() {
-        if (!this.border) return;
+        if (!this.border || !this.ext.settings.active_hint()) return;
 
         this.restack();
         this.update_border_style();
@@ -473,7 +514,7 @@ export class ShellWindow {
                     // Ensure that the border is shown
                     if (ACTIVE_HINT_SHOW_ID !== null) GLib.source_remove(ACTIVE_HINT_SHOW_ID);
                     ACTIVE_HINT_SHOW_ID = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
-                        if ((applications > 4 && !this.same_workspace()) || !permitted()) {
+                        if (applications > 4 || !permitted()) {
                             ACTIVE_HINT_SHOW_ID = null;
                             return GLib.SOURCE_REMOVE;
                         }
@@ -505,6 +546,12 @@ export class ShellWindow {
      * @param updateState NORMAL, RAISED, WORKSPACE_CHANGED
      */
     restack(updateState: RESTACK_STATE = RESTACK_STATE.NORMAL) {
+        // Only borders are restacked
+        if (!this.ext.settings.active_hint()) {
+            this.hide_border();
+            return;
+        }
+
         this.update_border_layout();
         if (this.meta.is_fullscreen() || (this.is_single_max_screen() && !this.is_snap_edge()) || this.meta.minimized) {
             this.hide_border();
@@ -664,7 +711,14 @@ export class ShellWindow {
 
     private wm_class_changed() {
         if (this.is_tilable(this.ext)) {
-            this.ext.connect_window(this);
+            if (!this.ext.size_signals.contains(this.entity)) this.ext.connect_window(this);
+
+            // Tiling it again would only rearrange the windows around it
+            if (this.ext.auto_tiler?.attached.contains(this.entity)) return;
+
+            // Will be tiled by its initial configuration
+            if (this.ext.awaiting_configure.has(this.meta)) return;
+
             if (!this.meta.minimized) {
                 this.ext.auto_tiler?.auto_tile(this.ext, this, this.ext.init);
             }
@@ -672,7 +726,16 @@ export class ShellWindow {
     }
 
     private window_changed() {
+        if (!this.ext.settings.active_hint()) return;
+
         this.update_border_layout();
+
+        // The size changes many times during a resize, but that alone does not affect which border is shown
+        const max_screen = this.is_max_screen() || this.meta.is_fullscreen();
+        const border_missing = this.meta.appears_focused && !this.border?.visible;
+        if (max_screen === this.was_max_screen && !border_missing) return;
+
+        this.was_max_screen = max_screen;
         this.ext.show_border_on_focused();
     }
 

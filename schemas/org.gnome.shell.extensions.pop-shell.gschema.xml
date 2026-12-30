@@ -86,22 +86,22 @@
 
         <!-- Focus Shifting -->
         <key type="as" name="focus-left">
-            <default><![CDATA[['<Super>Left','<Super>KP_Left','<Super>h']]]></default>
+            <default><![CDATA[['<Super>Left','<Super>KP_Left']]]></default>
             <summary>Focus left window</summary>
         </key>
 
         <key type="as" name="focus-down">
-            <default><![CDATA[['<Super>Down','<Super>KP_Down','<Super>j']]]></default>
+            <default><![CDATA[['<Super>Down','<Super>KP_Down']]]></default>
             <summary>Focus down window</summary>
         </key>
 
         <key type="as" name="focus-up">
-            <default><![CDATA[['<Super>Up','<Super>KP_Up','<Super>k']]]></default>
+            <default><![CDATA[['<Super>Up','<Super>KP_Up']]]></default>
             <summary>Focus up window</summary>
         </key>
 
         <key type="as" name="focus-right">
-            <default><![CDATA[['<Super>Right','<Super>KP_Right','<Super>l']]]></default>
+            <default><![CDATA[['<Super>Right','<Super>KP_Right']]]></default>
             <summary>Focus right window</summary>
         </key>
 
@@ -118,7 +118,7 @@
         </key>
 
         <key type="as" name="toggle-stacking-global">
-            <default><![CDATA[['<Super>s']]]></default>
+            <default><![CDATA[['<Super>w']]]></default>
             <summary>Toggle stacking mode outside management mode</summary>
         </key>
 
@@ -287,6 +287,112 @@
                 3 - INFO
                 4 - DEBUG
             </summary>
+        </key>
+
+        <key type="b" name="desktop-mode">
+            <default>true</default>
+            <summary>Adjust desktop settings for tiling while enabled</summary>
+            <description>Disables minimizing, enables focus following the mouse, and assigns workspaces to number keys. Previous settings are restored when the extension is disabled.</description>
+        </key>
+
+        <key type="s" name="saved-desktop-settings">
+            <default>''</default>
+            <summary>Desktop settings to restore when the extension is disabled</summary>
+        </key>
+
+        <key type="u" name="max-windows-per-workspace">
+            <default>4</default>
+            <summary>Maximum number of tiles on each display of a workspace; 0 for no limit</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-1">
+            <default><![CDATA[['<Super>1']]]></default>
+            <summary>Switch to workspace 1</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-1">
+            <default><![CDATA[['<Super><Shift>1']]]></default>
+            <summary>Move window to workspace 1</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-2">
+            <default><![CDATA[['<Super>2']]]></default>
+            <summary>Switch to workspace 2</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-2">
+            <default><![CDATA[['<Super><Shift>2']]]></default>
+            <summary>Move window to workspace 2</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-3">
+            <default><![CDATA[['<Super>3']]]></default>
+            <summary>Switch to workspace 3</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-3">
+            <default><![CDATA[['<Super><Shift>3']]]></default>
+            <summary>Move window to workspace 3</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-4">
+            <default><![CDATA[['<Super>4']]]></default>
+            <summary>Switch to workspace 4</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-4">
+            <default><![CDATA[['<Super><Shift>4']]]></default>
+            <summary>Move window to workspace 4</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-5">
+            <default><![CDATA[['<Super>5']]]></default>
+            <summary>Switch to workspace 5</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-5">
+            <default><![CDATA[['<Super><Shift>5']]]></default>
+            <summary>Move window to workspace 5</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-6">
+            <default><![CDATA[['<Super>6']]]></default>
+            <summary>Switch to workspace 6</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-6">
+            <default><![CDATA[['<Super><Shift>6']]]></default>
+            <summary>Move window to workspace 6</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-7">
+            <default><![CDATA[['<Super>7']]]></default>
+            <summary>Switch to workspace 7</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-7">
+            <default><![CDATA[['<Super><Shift>7']]]></default>
+            <summary>Move window to workspace 7</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-8">
+            <default><![CDATA[['<Super>8']]]></default>
+            <summary>Switch to workspace 8</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-8">
+            <default><![CDATA[['<Super><Shift>8']]]></default>
+            <summary>Move window to workspace 8</summary>
+        </key>
+
+        <key type="as" name="pop-switch-to-workspace-9">
+            <default><![CDATA[['<Super>9']]]></default>
+            <summary>Switch to workspace 9</summary>
+        </key>
+
+        <key type="as" name="pop-move-to-workspace-9">
+            <default><![CDATA[['<Super><Shift>9']]]></default>
+            <summary>Move window to workspace 9</summary>
         </key>
 
     </schema>

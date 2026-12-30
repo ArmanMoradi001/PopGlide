@@ -10,14 +10,19 @@ export enum LOG_LEVELS {
 /**
  * parse level at runtime so we don't have to restart popshell
  */
+let cached: { owner: any; settings: any } | null = null;
+
 export function log_level() {
     // log.js is at the level of prefs.js where the popshell Ext instance
     // is not yet available or visible, so we have to use the built in
     // ExtensionUtils to get the current settings
-    let settings = globalThis.popShellExtension.getSettings();
-    let log_level = settings.get_uint('log-level');
+    const owner = globalThis.popShellExtension;
+    if (!owner) return LOG_LEVELS.OFF;
 
-    return log_level;
+    // Creating the settings object reads the schema from disk, so do that only once.
+    if (cached?.owner !== owner) cached = { owner, settings: owner.getSettings() };
+
+    return cached!.settings.get_uint('log-level');
 }
 
 export function log(text: string) {

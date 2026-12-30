@@ -1,4 +1,5 @@
 import type { Ext } from './extension.js';
+import { WORKSPACES } from './desktop_mode.js';
 
 import { wm } from 'resource:///org/gnome/shell/ui/main.js';
 import Shell from 'gi://Shell';
@@ -60,6 +61,12 @@ export class Keybindings {
 
             'pop-workspace-down': () => ext.move_workspace(Meta.DisplayDirection.DOWN),
         };
+
+        for (let i = 0; i < WORKSPACES; i += 1) {
+            const keys = this.window_focus as any;
+            keys[`pop-switch-to-workspace-${i + 1}`] = () => ext.switch_to_workspace(i);
+            keys[`pop-move-to-workspace-${i + 1}`] = () => ext.move_to_workspace(i);
+        }
     }
 
     enable(keybindings: any) {

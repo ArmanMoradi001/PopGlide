@@ -69,6 +69,8 @@ const SHOW_SKIPTASKBAR = 'show-skip-taskbar';
 const MOUSE_CURSOR_FOLLOWS_ACTIVE_WINDOW = 'mouse-cursor-follows-active-window';
 const MOUSE_CURSOR_FOCUS_LOCATION = 'mouse-cursor-focus-location';
 const MAX_WINDOW_WIDTH = 'max-window-width';
+const DESKTOP_MODE = 'desktop-mode';
+const MAX_WINDOWS_PER_WORKSPACE = 'max-windows-per-workspace';
 
 export class ExtensionSettings {
     ext: Settings = settings_new_schema('org.gnome.shell.extensions.pop-shell');
@@ -92,6 +94,14 @@ export class ExtensionSettings {
 
     column_size(): number {
         return this.ext.get_uint(COLUMN_SIZE);
+    }
+
+    desktop_mode(): boolean {
+        return this.ext.get_boolean(DESKTOP_MODE);
+    }
+
+    max_windows_per_workspace(): number {
+        return this.ext.get_uint(MAX_WINDOWS_PER_WORKSPACE);
     }
 
     dynamic_workspaces(): boolean {

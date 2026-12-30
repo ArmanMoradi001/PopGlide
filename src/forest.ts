@@ -572,16 +572,22 @@ export class Forest extends Ecs.World {
         }
     }
 
-    /** Finds the largest tilable window on a monitor + workspace. */
-    largest_window_on(ext: Ext, entity: Entity): ShellWindow | null {
-        let largest_window = null;
+    /** Finds the largest tilable window on a monitor + workspace.
+     *
+     * If `prefer` is about as large as the largest window, it will be chosen instead.
+     */
+    largest_window_on(ext: Ext, entity: Entity, prefer: ShellWindow | null = null): ShellWindow | null {
+        let largest_window: ShellWindow | null = null;
         let largest_size = 0;
+        let preferred_size = 0;
 
         let window_compare = (entity: Entity) => {
             const window = ext.windows.get(entity);
             if (window && window.is_tilable(ext)) {
-                const rect = window.rect();
+                // The assigned area, because windows resize asynchronously on Wayland
+                const rect = window.tile_rect ?? window.rect();
                 const size = rect.width * rect.height;
+                if (prefer === window) preferred_size = size;
                 if (size > largest_size) {
                     largest_size = size;
                     largest_window = window;
@@ -599,7 +605,20 @@ export class Forest extends Ecs.World {
             }
         }
 
-        return largest_window;
+        return prefer && preferred_size * 1.05 >= largest_size && preferred_size > 0 ? prefer : largest_window;
+    }
+
+    /** Counts the tiles on a monitor + workspace. A stack occupies one tile. */
+    count_tiles(id: [number, number]): number {
+        const toplevel = this.find_toplevel(id);
+        if (!toplevel) return 0;
+
+        let count = 0;
+        for (const node of this.iter(toplevel)) {
+            if (node.inner.kind !== 1) count += 1;
+        }
+
+        return count;
     }
 
     /** Resize a window from a given fork based on a supplied movement. */
@@ -935,6 +954,8 @@ function move_window(ext: Ext, window: ShellWindow, rect: Rectangular, on_comple
         log.warn(`Window(${window.entity}) does not have an actor, and therefore cannot be moved`);
         return;
     }
+
+    window.tile_rect = Rect.Rectangle.from_meta(rect);
 
     ext.size_signals_block(window);
     window.move(ext, rect, () => {

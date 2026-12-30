@@ -76,11 +76,11 @@ export class Fork {
         let area: [number, number, number, number];
 
         if (this.is_horizontal()) {
-            const width = this.area.width - this.length_left + ext.gap_inner;
-            area = [width, this.area.y, this.area.width - width, this.area.height];
+            const offset = this.length_left + ext.gap_inner_half;
+            area = [this.area.x + offset, this.area.y, this.area.width - offset, this.area.height];
         } else {
-            const height = this.area.height - this.length_left + ext.gap_inner;
-            area = [this.area.x, height, this.area.width, this.area.height - height];
+            const offset = this.length_left + ext.gap_inner_half;
+            area = [this.area.x, this.area.y + offset, this.area.width, this.area.height - offset];
         }
 
         return new Rect.Rectangle(area);
