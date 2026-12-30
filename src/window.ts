@@ -9,6 +9,7 @@ import type { Entity } from './ecs.js';
 import type { Ext } from './extension.js';
 import type { Rectangle } from './rectangle.js';
 import * as scheduler from './scheduler.js';
+import * as strip from './strip.js';
 import * as focus from './focus.js';
 
 import Gdk from 'gi://Gdk';
@@ -82,6 +83,12 @@ export class ShellWindow {
     /** The area which was last requested from the window */
     requested_rect: null | Rectangle = null;
 
+    /** False if this window is on a column which has been scrolled out of view */
+    in_view: boolean = true;
+
+    private sliding: boolean = false;
+    private slide_id: number = 0;
+
     /** True while the window has been assigned a tile, but has yet to be shown */
     awaiting_first_frame: boolean = false;
 
@@ -147,6 +154,12 @@ export class ShellWindow {
     }
 
     private bind_window_events() {
+        // GNOME Shell shows every window of a workspace when switching to it
+        const actor: any = this.meta.get_compositor_private();
+        actor?.connect('show', () => {
+            if (!this.in_view && !this.sliding) actor.hide();
+        });
+
         this.ext.window_signals
             .get_or(this.entity, () => new Array())
             .push(
@@ -381,6 +394,36 @@ export class ShellWindow {
         );
     }
 
+    /** Slides the window from one horizontal offset to another */
+    slide(from: number, to: number, duration: number) {
+        const id = ++this.slide_id;
+        this.sliding = true;
+        this.ext.hide_all_borders();
+        // Replacing a slide stops the previous one, which must not end this one
+        strip.slide(this, from, to, duration, () => {
+            if (id === this.slide_id) this.finish_slide();
+        });
+    }
+
+    finish_slide() {
+        const actor: any = this.meta.get_compositor_private();
+        if (!actor) return;
+
+        if (this.sliding) {
+            this.sliding = false;
+            actor.remove_transition('translation-x');
+            actor.translation_x = 0;
+            actor.remove_clip();
+            if (this.meta.appears_focused) this.ext.show_border_on_focused();
+        }
+
+        if (!this.in_view) {
+            actor.hide();
+            // Kept below the windows that are in view, for animations and overviews that show hidden windows
+            if (this.same_workspace()) (this.meta as any).lower();
+        }
+    }
+
     /** Whether the window has a different area than its tile, and has not already refused that tile. */
     needs_reflow(): boolean {
         if (this.tile_rect === null) return true;
@@ -511,6 +554,8 @@ export class ShellWindow {
                 return (
                     this.actor_exists() &&
                     this.ext.focus_window() == this &&
+                    this.in_view &&
+                    !this.sliding &&
                     !this.meta.is_fullscreen() &&
                     (!this.is_single_max_screen() || this.is_snap_edge()) &&
                     !this.meta.minimized

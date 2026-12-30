@@ -300,6 +300,11 @@
             <summary>Desktop settings to restore when the extension is disabled</summary>
         </key>
 
+        <key type="b" name="scrolling-layout">
+            <default>true</default>
+            <summary>Tile windows in columns which scroll horizontally, with up to four windows in view</summary>
+        </key>
+
         <key type="as" name="pop-switch-to-workspace-1">
             <default><![CDATA[['<Super>1']]]></default>
             <summary>Switch to workspace 1</summary>

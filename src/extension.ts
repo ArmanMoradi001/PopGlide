@@ -843,7 +843,7 @@ export class Ext extends Ecs.System<ExtEvent> {
             const entity = this.auto_tiler.attached.get(win);
             if (entity) {
                 const fork = this.auto_tiler.forest.forks.get(entity);
-                if (fork?.right?.is_window(win) && fork.left.inner.kind !== 1) {
+                if (!this.auto_tiler.strips && fork?.right?.is_window(win) && fork.left.inner.kind !== 1) {
                     const entity = fork.left.inner.kind === 3 ? fork.left.inner.entities[0] : fork.left.inner.entity;
 
                     this.windows.with(entity, (sibling) => sibling.activate());
@@ -902,6 +902,7 @@ export class Ext extends Ecs.System<ExtEvent> {
         }
 
         this.unmaximize_workspace(win);
+        this.auto_tiler?.strips?.reveal(this, win.entity);
 
         this.show_border_on_focused();
 
@@ -1010,7 +1011,9 @@ export class Ext extends Ecs.System<ExtEvent> {
     }
 
     update_inner_gap() {
-        if (this.auto_tiler) {
+        if (this.auto_tiler?.strips) {
+            this.auto_tiler.strips.layout_all(this);
+        } else if (this.auto_tiler) {
             for (const [entity] of this.auto_tiler.forest.toplevel.values()) {
                 const fork = this.auto_tiler.forest.forks.get(entity);
                 if (fork) {
@@ -1068,7 +1071,9 @@ export class Ext extends Ecs.System<ExtEvent> {
     }
 
     update_outer_gap(diff: number) {
-        if (this.auto_tiler) {
+        if (this.auto_tiler?.strips) {
+            this.auto_tiler.strips.layout_all(this);
+        } else if (this.auto_tiler) {
             for (const [entity] of this.auto_tiler.forest.toplevel.values()) {
                 const fork = this.auto_tiler.forest.forks.get(entity);
 
@@ -1175,18 +1180,17 @@ export class Ext extends Ecs.System<ExtEvent> {
                             crect.y -= tab_dimension;
                         }
 
-                        let top_level = forest.find_toplevel(this.workspace_id());
-                        if (top_level) {
-                            crect.clamp((forest.forks.get(top_level) as Fork).area);
-                        }
+                        const top_level = this.auto_tiler.get_toplevel_fork(win.entity);
+                        if (top_level) crect.clamp(top_level.area);
 
                         const movement = grab_op.operation(crect);
 
                         if (this.movement_is_valid(win, movement)) {
                             forest.resize(this, fork_entity, fork, win.entity, movement, crect);
-                            forest.arrange(this, fork.workspace);
+                            if (this.auto_tiler.strips) this.auto_tiler.tile(this, fork, fork.area);
+                            else forest.arrange(this, fork.workspace);
                         } else {
-                            forest.tile(this, fork, fork.area);
+                            this.auto_tiler.tile(this, fork, fork.area);
                         }
                     } else {
                         log.error(`no fork component found`);
@@ -1352,7 +1356,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                     }
                 }
 
-                if (nearest_window === null) {
+                if (nearest_window === null || auto_tiler.strips) {
                     auto_tiler.attach_to_workspace(this, win, [monitor, index]);
                 } else {
                     auto_tiler.attach_to_window(this, nearest_window, win, { src }, false);
@@ -2126,6 +2130,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                     .connect_on_attach(this.on_tile_attach.bind(this))
                     .connect_on_detach(this.on_tile_detach.bind(this)),
                 this.register_storage<Entity>(),
+                this.settings.scrolling_layout(),
             );
         }
 
@@ -2283,6 +2288,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                 .connect_on_attach(this.on_tile_attach.bind(this))
                 .connect_on_detach(this.on_tile_detach.bind(this)),
             this.register_storage(),
+            this.settings.scrolling_layout(),
         );
 
         this.auto_tiler = tiler;
@@ -2305,6 +2311,9 @@ export class Ext extends Ecs.System<ExtEvent> {
         } finally {
             this.arranging = false;
         }
+
+        const focused = this.focus_window();
+        if (focused) tiler.strips?.reveal(this, focused.entity);
 
         this.register_fn(() => this.switch_to_workspace(original));
     }
@@ -2745,7 +2754,7 @@ export class Ext extends Ecs.System<ExtEvent> {
     *windows_at_pointer(cursor: Rectangle, monitor: number, workspace: number): IterableIterator<Window.ShellWindow> {
         for (const entity of this.monitors.find((m) => m[0] == monitor && m[1] == workspace)) {
             let window = this.windows.with(entity, (window) => {
-                return window.is_tilable(this) && window.rect().contains(cursor) ? window : null;
+                return window.in_view && window.is_tilable(this) && window.rect().contains(cursor) ? window : null;
             });
 
             if (window) yield window;

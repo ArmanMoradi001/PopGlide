@@ -581,6 +581,8 @@ export class Stack {
         const primary = global.display.get_primary_monitor();
         const only_primary = this.ext.settings.workspaces_only_on_primary();
 
+        if (this.ext.windows.get(this.active)?.in_view === false) return false;
+
         return active_workspace === this.workspace || (only_primary && this.monitor != primary);
     }
 

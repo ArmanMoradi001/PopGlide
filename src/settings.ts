@@ -70,6 +70,7 @@ const MOUSE_CURSOR_FOLLOWS_ACTIVE_WINDOW = 'mouse-cursor-follows-active-window';
 const MOUSE_CURSOR_FOCUS_LOCATION = 'mouse-cursor-focus-location';
 const MAX_WINDOW_WIDTH = 'max-window-width';
 const DESKTOP_MODE = 'desktop-mode';
+const SCROLLING_LAYOUT = 'scrolling-layout';
 
 export class ExtensionSettings {
     ext: Settings = settings_new_schema('org.gnome.shell.extensions.pop-shell');
@@ -97,6 +98,10 @@ export class ExtensionSettings {
 
     desktop_mode(): boolean {
         return this.ext.get_boolean(DESKTOP_MODE);
+    }
+
+    scrolling_layout(): boolean {
+        return this.ext.get_boolean(SCROLLING_LAYOUT);
     }
 
     dynamic_workspaces(): boolean {

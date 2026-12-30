@@ -6,6 +6,7 @@ import * as result from './result.js';
 import * as stack from './stack.js';
 import * as geom from './geom.js';
 import * as tiling from './tiling.js';
+import { Strips } from './strip.js';
 
 import type { Entity } from './ecs.js';
 import type { Ext } from './extension.js';
@@ -24,9 +25,13 @@ export class AutoTiler {
     forest: Forest;
     attached: ecs.Storage<Entity>;
 
-    constructor(forest: Forest, attached: ecs.Storage<Entity>) {
+    /** Arranges windows in scrolling columns, if enabled */
+    strips: Strips | null;
+
+    constructor(forest: Forest, attached: ecs.Storage<Entity>, scrolling: boolean) {
         this.forest = forest;
         this.attached = attached;
+        this.strips = scrolling ? new Strips(this) : null;
     }
 
     /** Swap window associations in the auto-tiler
@@ -95,6 +100,11 @@ export class AutoTiler {
     }
 
     update_toplevel(ext: Ext, fork: Fork, monitor: number, smart_gaps: boolean) {
+        if (this.strips) {
+            this.tile(ext, fork, fork.area);
+            return;
+        }
+
         let rect = ext.monitor_work_area(monitor);
 
         fork.smart_gapped = smart_gaps && fork.right === null;
@@ -120,6 +130,11 @@ export class AutoTiler {
 
     /** Attaches `win` to an optionally-given monitor */
     attach_to_monitor(ext: Ext, win: ShellWindow, workspace_id: [number, number], smart_gaps: boolean) {
+        if (this.strips) {
+            this.strips.insert(ext, win, workspace_id);
+            return;
+        }
+
         let rect = ext.monitor_work_area(workspace_id[0]);
 
         if (!smart_gaps) {
@@ -145,6 +160,13 @@ export class AutoTiler {
         move_by: MoveBy,
         stack_from_left: boolean = true,
     ): boolean {
+        if (this.strips && attachee.stack === null) {
+            const fork = this.get_parent_fork(attachee.entity);
+            if (!fork) return false;
+            this.strips.insert(ext, attacher, [fork.monitor, fork.workspace], attachee.entity);
+            return true;
+        }
+
         let attached = this.forest.attach_window(ext, attachee.entity, attacher.entity, move_by, stack_from_left);
 
         if (attached) {
@@ -179,6 +201,11 @@ export class AutoTiler {
             id = [id[0], 0];
         }
 
+        if (this.strips) {
+            this.strips.insert(ext, win, id);
+            return;
+        }
+
         const toplevel = this.forest.find_toplevel(id);
 
         if (toplevel) {
@@ -199,6 +226,7 @@ export class AutoTiler {
      *
      * - First tries to tile onto the focused window
      * - Then tries to tile onto a monitor
+     * - In the scrolling layout, only a stack is tiled onto, and others are added to the end
      *
      * `id` is the monitor + workspace to tile on, for windows that have yet to be placed on one.
      */
@@ -213,6 +241,8 @@ export class AutoTiler {
         if (result.kind == ERR) {
             log.debug(`attach to workspace: ${result.value}`);
             this.attach_to_workspace(ext, win, id);
+        } else if (this.strips && result.value.stack === null) {
+            this.strips.insert(ext, win, id);
         } else {
             log.debug(`attaching to window ${win.entity}`);
             this.attach_to_window(ext, result.value, win, { auto: 0 });
@@ -240,11 +270,18 @@ export class AutoTiler {
         }
 
         this.forest.stacks.truncate(0);
+        this.strips?.destroy(ext);
         ext.show_border_on_focused();
     }
 
     /** Detaches the window from a tiling branch, if it is attached to one. */
     detach_window(ext: Ext, win: Entity) {
+        if (this.strips) {
+            this.strips.remove(ext, win);
+            ext.windows.with(win, (info) => (info.ignore_detach = false));
+            return;
+        }
+
         this.attached.take_with(win, (prev_fork: Entity) => {
             const reflow_fork = this.forest.detach(ext, prev_fork, win);
 
@@ -319,6 +356,17 @@ export class AutoTiler {
         }
 
         return null;
+    }
+
+    /** Finds the outermost fork that contains a window */
+    get_toplevel_fork(window: Entity): null | Fork {
+        let fork = this.get_parent_fork(window);
+        while (fork && !fork.is_toplevel) {
+            const parent = this.forest.parents.get(fork.entity);
+            fork = parent ? this.forest.forks.get(parent) : null;
+        }
+
+        return fork;
     }
 
     /** Find the fork that belongs to a window */
@@ -497,6 +545,12 @@ export class AutoTiler {
     }
 
     tile(ext: Ext, fork: Fork, area: Rectangle) {
+        const strip = this.strips?.find_by_fork(fork);
+        if (strip) {
+            this.strips?.layout(ext, strip);
+            return;
+        }
+
         this.forest.tile(ext, fork, area);
     }
 
@@ -540,6 +594,9 @@ export class AutoTiler {
     }
 
     toggle_orientation(ext: Ext, window: ShellWindow) {
+        // The arrangement of columns is fixed
+        if (this.strips) return;
+
         const result = this.toggle_orientation_(ext, window);
         if (result.kind == ERR) {
             log.warn(`toggle_orientation: ${result.value}`);
