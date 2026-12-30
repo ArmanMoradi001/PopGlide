@@ -1,6 +1,7 @@
 import * as Lib from './lib.js';
 import * as Node from './node.js';
 import * as Rect from './rectangle.js';
+import { TAB_HEIGHT } from './stack.js';
 
 import type { AutoTiler } from './auto_tiler.js';
 import type { Entity } from './ecs.js';
@@ -26,6 +27,8 @@ type Id = [number, number];
  *     |   0   +---+---+ |   4   +---+---+
  *     |       | 2 | 3 | |       | 6 | 7 |
  *     +-------+---+---+ +-------+---+---+
+ *
+ * If windows require more space than a column has, the last of them begin the next column instead.
  *
  * The forks are the only record of which tiles exist, and in which order.
  */
@@ -66,7 +69,7 @@ export class Strips {
         const position = after ? this.position(tiles, after) : -1;
         tiles.splice(position === -1 ? tiles.length : position + 1, 0, Node.Node.window(win.entity));
 
-        this.rebuild(strip, tiles);
+        this.rebuild(ext, strip, tiles);
         this.scroll_to(strip, win.entity);
         this.layout(ext, strip);
     }
@@ -100,11 +103,14 @@ export class Strips {
 
         forest.on_detach(window);
 
-        this.rebuild(strip, tiles);
+        this.rebuild(ext, strip, tiles);
 
         if (tiles.length === 0) {
             this.strips.delete(`${strip.id}`);
         } else {
+            // It may have moved to another column
+            const focused = ext.focus_window();
+            if (focused) this.scroll_to(strip, focused.entity);
             this.layout(ext, strip);
         }
     }
@@ -123,7 +129,7 @@ export class Strips {
         win.stack = null;
         tiles.splice(before ? position : position + 1, 0, Node.Node.window(win.entity));
 
-        this.rebuild(strip, tiles);
+        this.rebuild(ext, strip, tiles);
         this.scroll_to(strip, win.entity);
         this.layout(ext, strip);
     }
@@ -177,7 +183,7 @@ export class Strips {
             this.strips.delete(key);
 
             this.strips.set(`${id}`, target);
-            this.rebuild(target, tiles);
+            this.rebuild(ext, target, tiles);
         }
 
         this.layout_all(ext);
@@ -204,25 +210,20 @@ export class Strips {
 
     /** Assigns the area of each column, and then moves, shows, and hides windows accordingly */
     layout(ext: Ext, strip: Strip) {
+        // Windows of a disconnected display are moved shortly after
+        if (strip.columns.length === 0 || strip.id[0] >= global.display.get_n_monitors()) return;
+
+        this.repack(ext, strip);
+
         const forest = this.tiler.forest;
         const count = strip.columns.length;
-        // Windows of a disconnected display are moved shortly after
-        if (count === 0 || strip.id[0] >= global.display.get_n_monitors()) return;
 
         strip.scroll = Math.max(0, Math.min(strip.scroll, count - VISIBLE));
 
-        const area = ext.monitor_work_area(strip.id[0]);
         const only = forest.forks.get(strip.columns[0]);
         const smart_gapped = ext.settings.smart_gaps() && count === 1 && only?.right === null;
 
-        if (!smart_gapped) {
-            area.x += ext.gap_outer;
-            area.y += ext.gap_outer;
-            area.width -= ext.gap_outer * 2;
-            area.height -= ext.gap_outer * 2;
-        }
-
-        const width = Math.floor(area.width / 2) - ext.gap_inner_half;
+        const [area, width] = this.dimensions(ext, strip.id[0], !smart_gapped);
         const left = new Rect.Rectangle([area.x, area.y, width, area.height]);
         const right = new Rect.Rectangle([area.x + area.width - width, area.y, width, area.height]);
 
@@ -236,7 +237,7 @@ export class Strips {
             fork.smart_gapped = smart_gapped;
             fork.set_area(slot.clone());
             fork.length_left = Math.round(fork.prev_ratio * fork.length());
-            this.fit(ext, fork);
+            this.set_min_lengths(ext, fork);
             forest.measure(ext, fork, fork.area);
         }
 
@@ -262,6 +263,21 @@ export class Strips {
         forest.arrange(ext, strip.id[1]);
 
         this.update_view(ext, strip, before, right.x - left.x);
+    }
+
+    /** Rebuilds the columns if the sizes that windows require have changed since */
+    private repack(ext: Ext, strip: Strip) {
+        const tiles = this.tiles(strip);
+        const columns = this.pack(ext, strip, tiles);
+        const unchanged =
+            columns.length === strip.columns.length &&
+            columns.every((column, i) => column.length === this.column_tiles(strip.columns[i]).length);
+        if (unchanged) return;
+
+        this.rebuild(ext, strip, tiles);
+
+        const focused = ext.focus_window();
+        if (focused) this.scroll_to(strip, focused.entity);
     }
 
     /** Shows the columns which are in view, and hides the others */
@@ -316,46 +332,72 @@ export class Strips {
         }
     }
 
-    /** Gives a window more of the bottom row if it would not fit otherwise */
-    private fit(ext: Ext, column: Fork) {
+    /** Applies the sizes that windows require to the forks of a column */
+    private set_min_lengths(ext: Ext, column: Fork) {
+        const [top, ...row] = this.column_tiles(column.entity).map((tile) => this.min_size(ext, tile));
+
+        column.min_lengths = row.length > 0 ? [top[1], Math.max(...row.map(([, height]) => height))] : [0, 0];
+
         const inner = column.right?.inner;
-        if (inner?.kind !== 1) return;
-
-        const row = this.tiler.forest.forks.get(inner.entity);
-        if (!row?.right) return;
-
-        // Fork lengths are aligned to multiples of 32
-        const width = column.area.width;
-        const x = column.area.x;
-        const left = this.min_width(ext, row.left) + ext.gap_inner_half;
-        const right = this.min_width(ext, row.right) + ext.gap_inner_half;
-        const length = (row.length_left / row.length()) * width;
-
-        let fitted = length;
-        if (left > length) fitted = Math.ceil((x + left) / 32) * 32 - x;
-        else if (right > width - length) fitted = Math.floor((x + width - right) / 32) * 32 - x;
-        else return;
-
-        if (fitted < left || width - fitted < right) return;
-
-        // The area is applied first, because the length is scaled along with it
-        row.set_area(new Rect.Rectangle([x, row.area.y, width, row.area.height]));
-        row.length_left = fitted;
+        const fork = inner?.kind === 1 ? this.tiler.forest.forks.get(inner.entity) : null;
+        if (fork) fork.min_lengths = [row[0][0], row[1][0]];
     }
 
-    private min_width(ext: Ext, tile: Node.Node): number {
+    /** The smallest size of a tile beside another one, including its half of the gap between them */
+    private min_size(ext: Ext, tile: Node.Node): [number, number] {
+        const is_stack = tile.inner.kind === 3;
         const entities = tile.inner.kind === 3 ? tile.inner.entities : [tile.inner.entity];
-        let min = 0;
+
+        let [width, height] = [0, 0];
         for (const entity of entities) {
-            const meta: any = ext.windows.get(entity)?.meta;
-            const size = meta?.get_min_size?.();
-            if (size && size[0]) min = Math.max(min, size[1]);
+            const min = ext.windows.get(entity)?.min_size();
+            if (min) [width, height] = [Math.max(width, min[0]), Math.max(height, min[1])];
         }
-        return min;
+
+        if (is_stack) height += TAB_HEIGHT * ext.dpi;
+        return [width + ext.gap_inner_half, height + ext.gap_inner_half];
+    }
+
+    /** Area that columns are placed in, and the width of one column */
+    private dimensions(ext: Ext, monitor: number, gaps: boolean): [Rect.Rectangle, number] {
+        const area = ext.monitor_work_area(monitor);
+        if (gaps) {
+            area.x += ext.gap_outer;
+            area.y += ext.gap_outer;
+            area.width -= ext.gap_outer * 2;
+            area.height -= ext.gap_outer * 2;
+        }
+
+        return [area, Math.floor(area.width / 2) - ext.gap_inner_half];
+    }
+
+    /** Divides tiles into columns. A tile which does not fit beside the others begins the next column. */
+    private pack(ext: Ext, strip: Strip, tiles: Array<Node.Node>): Array<Array<Node.Node>> {
+        const [area, width] = this.dimensions(ext, strip.id[0], true);
+        const columns: Array<Array<Node.Node>> = [];
+
+        for (let i = 0; i < tiles.length; ) {
+            const column = [tiles[i]];
+
+            if (columns.length % 2 === 1) {
+                const [top, second, third] = tiles.slice(i, i + 3).map((tile) => this.min_size(ext, tile));
+                if (second && top[1] + second[1] <= area.height) {
+                    column.push(tiles[i + 1]);
+                    if (third && top[1] + third[1] <= area.height && second[0] + third[0] <= width) {
+                        column.push(tiles[i + 2]);
+                    }
+                }
+            }
+
+            i += column.length;
+            columns.push(column);
+        }
+
+        return columns;
     }
 
     /** Divides tiles into columns, and replaces the forks with new ones */
-    private rebuild(strip: Strip, tiles: Array<Node.Node>) {
+    private rebuild(ext: Ext, strip: Strip, tiles: Array<Node.Node>) {
         const forest = this.tiler.forest;
 
         // Sizes that were chosen by the user are kept
@@ -371,11 +413,7 @@ export class Strips {
         // Only the proportions matter until the area is assigned
         const area = () => new Rect.Rectangle([0, 0, 1000, 1000]);
 
-        for (let i = 0; i < tiles.length; ) {
-            const index = strip.columns.length;
-            const column = tiles.slice(i, i + (index % 2 === 0 ? 1 : 3));
-            i += column.length;
-
+        for (const [index, column] of this.pack(ext, strip, tiles).entries()) {
             const [ratio, row_ratio] = ratios[index] ?? [0.5, 0.5];
 
             const [entity, fork] = forest.create_fork(column[0], null, area(), workspace, monitor);

@@ -29,6 +29,9 @@ export class Fork {
     length_left: number;
     prev_length_left: number;
     prev_ratio: number = 0.5;
+
+    /** Lengths which the left and right branch require, including the gap between them */
+    min_lengths: [number, number] = [0, 0];
     monitor: number;
     minimum_ratio: number = 0.1;
     orientation: Lib.Orientation = Lib.Orientation.HORIZONTAL;
@@ -249,6 +252,12 @@ export class Fork {
                 const diff = (startpos + this.length_left) % 32;
                 length = this.length_left - diff + (diff > 16 ? 32 : 0);
                 if (length == 0) length = 32;
+            }
+
+            // Windows would overlap if they were given less than they require
+            const [min_left, min_right] = this.min_lengths;
+            if (min_left + min_right <= this.area.array[l]) {
+                length = Math.max(min_left, Math.min(this.area.array[l] - min_right, length));
             }
 
             region.array[l] = length - ext.gap_inner_half;

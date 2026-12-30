@@ -343,6 +343,7 @@ export class Ext extends Ecs.System<ExtEvent> {
 
                     window.requested_rect = Rect.Rectangle.from_meta(movement);
                     window.meta.move_resize_frame(true, x, y, width, height);
+                    window.check_fit();
                     // On Wayland this would move the window before it has resized
                     if (!utils.is_wayland()) window.meta.move_frame(true, x, y);
 
@@ -2639,14 +2640,14 @@ export class Ext extends Ecs.System<ExtEvent> {
 
             if (!this.auto_tiler.attached.contains(win.entity)) {
                 this.auto_tiler.auto_tile(this, win, this.init);
-            } else if (this.settings.desktop_mode() && win.is_maximized()) {
+            } else {
+                // Its smallest size is known by now
                 this.auto_tiler.reflow(this, win.entity);
             }
         });
 
-        const id = meta.connect('configure', (_: any, config: any) => {
-            meta.disconnect(id);
-            this.awaiting_configure.delete(meta);
+        meta.connect('configure', (_: any, config: any) => {
+            if (!this.awaiting_configure.delete(meta)) return;
 
             try {
                 if (!config.get_is_initial() || config.get_is_fullscreen()) return;
@@ -2655,16 +2656,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                 if (!win || !this.auto_tiler || win.is_maximized() || !win.is_tilable(this)) return;
                 if (this.auto_tiler.attached.contains(win.entity)) return;
 
-                win.awaiting_first_frame = true;
-
-                // Windows on an inactive workspace do not draw a first frame, but do get a size
-                const size_id = meta.connect('size-changed', () => {
-                    meta.disconnect(size_id);
-                    this.register_fn(() => this.on_initial_size(win));
-                });
-
-                // It has yet to be assigned to a monitor, but will open on the active one
-                this.auto_tiler.auto_tile(this, win, this.init, [this.active_monitor(), win.workspace_id()]);
+                this.tile_before_shown(win);
 
                 if (win.tile_rect) {
                     const { x, y, width, height } = win.tile_rect;
@@ -2677,6 +2669,19 @@ export class Ext extends Ecs.System<ExtEvent> {
                 log.error(`failed to tile window before it was shown: ${why}`);
             }
         });
+    }
+
+    private tile_before_shown(win: Window.ShellWindow) {
+        win.awaiting_first_frame = true;
+
+        // Windows on an inactive workspace do not draw a first frame, but do get a size
+        const size_id = win.meta.connect('size-changed', () => {
+            win.meta.disconnect(size_id);
+            this.register_fn(() => this.on_initial_size(win));
+        });
+
+        // It has yet to be assigned to a monitor, but will open on the active one
+        this.auto_tiler?.auto_tile(this, win, this.init, [this.active_monitor(), win.workspace_id()]);
     }
 
     /** Applies changes that were made to the tile of a window while it had yet to be shown */

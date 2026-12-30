@@ -53,6 +53,9 @@ interface X11Info {
     xid_: once_cell.OnceCell<string | null>;
 }
 
+/** Smallest known sizes by window class, for windows which have yet to be shown */
+const MIN_SIZES: Map<string, [number, number]> = new Map();
+
 export class ShellWindow {
     entity: Entity;
     meta: Meta.Window;
@@ -82,6 +85,11 @@ export class ShellWindow {
 
     /** The area which was last requested from the window */
     requested_rect: null | Rectangle = null;
+
+    /** A size below which the window has not shrunk when asked to */
+    private refused_size: [number, number] = [0, 0];
+
+    private fit_check: SignalID | null = null;
 
     /** False if this window is on a column which has been scrolled out of view */
     in_view: boolean = true;
@@ -392,6 +400,60 @@ export class ShellWindow {
             this.meta.window_type === Meta.WindowType.DESKTOP ||
             this.meta.get_wm_class()?.startsWith('com.rastersoft.ding') === true
         );
+    }
+
+    /** The smallest size that the window can have */
+    min_size(): [number, number] {
+        const meta: any = this.meta;
+        const wm_class = this.meta.get_wm_class();
+        let [width, height] = [0, 0];
+
+        const [known, min_width, min_height] = meta.get_min_size?.() ?? [false, 0, 0];
+        if (known && min_width > 1) {
+            [width, height] = [min_width, min_height];
+
+            // Mutter includes the shadows of Wayland windows, although they are not a part of the frame
+            if (meta.get_client_type?.() === 0) {
+                const [buffer, frame] = [meta.get_buffer_rect(), meta.get_frame_rect()];
+                width -= Math.max(0, buffer.width - frame.width);
+                height -= Math.max(0, buffer.height - frame.height);
+            }
+
+            if (wm_class && !this.awaiting_first_frame) MIN_SIZES.set(wm_class, [width, height]);
+        } else if (wm_class && this.awaiting_first_frame) {
+            // It has yet to tell, but is likely the same as before
+            [width, height] = MIN_SIZES.get(wm_class) ?? [0, 0];
+        }
+
+        return [Math.max(width, this.refused_size[0]), Math.max(height, this.refused_size[1])];
+    }
+
+    /** Detects a window which stays larger than its tile, without having told its smallest size */
+    check_fit() {
+        if (this.fit_check !== null) GLib.source_remove(this.fit_check);
+
+        // Applications may be slow to resize
+        this.fit_check = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+            this.fit_check = null;
+
+            const tile = this.tile_rect;
+            if (!tile || !this.actor_exists() || this.is_maximized()) return false;
+            if (this.meta.is_fullscreen() || this.ext.grab_op !== null) return false;
+
+            const { width, height } = this.rect();
+            const [min_width, min_height] = this.min_size();
+            const refused: [number, number] = [
+                width > tile.width ? width : this.refused_size[0],
+                height > tile.height ? height : this.refused_size[1],
+            ];
+
+            if (refused[0] > min_width || refused[1] > min_height) {
+                this.refused_size = refused;
+                this.ext.auto_tiler?.reflow(this.ext, this.entity);
+            }
+
+            return false;
+        });
     }
 
     /** Slides the window from one horizontal offset to another */
