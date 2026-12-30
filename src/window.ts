@@ -404,6 +404,44 @@ export class ShellWindow {
         );
     }
 
+    /** Does not draw a new window until it has the area of its tile */
+    conceal_until_placed() {
+        const actor: any = this.meta.get_compositor_private();
+        if (!actor) return;
+
+        // The opacity is already being animated by GNOME Shell
+        actor.set_clip(0, 0, 0, 0);
+
+        let timeout: SignalID | null = null;
+        const reveal = () => {
+            for (const signal of signals.splice(0)) this.meta.disconnect(signal);
+            if (timeout !== null) GLib.source_remove(timeout);
+            timeout = null;
+            if (this.actor_exists()) actor.remove_clip();
+        };
+
+        const check = () => {
+            if (this.tile_rect === null || this.rect().eq(this.tile_rect)) reveal();
+        };
+
+        const signals: Array<SignalID> = [
+            this.meta.connect('size-changed', check),
+            this.meta.connect('position-changed', check),
+            this.meta.connect('unmanaging', reveal),
+        ];
+
+        // It may be unable to have that area
+        const frame = actor.connect('first-frame', () => {
+            actor.disconnect(frame);
+            if (signals.length === 0) return;
+            timeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+                timeout = null;
+                reveal();
+                return false;
+            });
+        });
+    }
+
     /** An image of a fixed size, which is shown while an application is loading */
     is_splash(): boolean {
         return this.meta.window_type === Meta.WindowType.SPLASHSCREEN;

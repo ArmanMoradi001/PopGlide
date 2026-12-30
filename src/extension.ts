@@ -2646,6 +2646,17 @@ export class Ext extends Ecs.System<ExtEvent> {
             }
         });
 
+        const maximize_id = meta.connect('notify::maximized-vertically', () => {
+            meta.disconnect(maximize_id);
+            if (!this.awaiting_configure.has(meta)) return;
+
+            // The application would be told to maximize again if this was done immediately
+            GLib.idle_add(GLib.PRIORITY_DEFAULT - 100, () => {
+                this.unmaximize_before_shown(meta);
+                return false;
+            });
+        });
+
         meta.connect('configure', (_: any, config: any) => {
             if (!this.awaiting_configure.delete(meta)) return;
 
@@ -2682,6 +2693,26 @@ export class Ext extends Ecs.System<ExtEvent> {
 
         // It has yet to be assigned to a monitor, but will open on the active one
         this.auto_tiler?.auto_tile(this, win, this.init, [this.active_monitor(), win.workspace_id()]);
+    }
+
+    /** Some applications open maximized, in which case there is no initial configuration to change */
+    private unmaximize_before_shown(meta: Meta.Window) {
+        if (!meta.get_compositor_private() || !(meta as any).is_maximized() || !this.settings.desktop_mode()) return;
+
+        const win = this.get_window(meta);
+        if (!win || !this.auto_tiler || meta.is_fullscreen() || !win.is_tilable(this)) return;
+        if (this.auto_tiler.attached.contains(win.entity) || !this.awaiting_configure.delete(meta)) return;
+
+        (meta as any).unmaximize();
+        this.tile_before_shown(win);
+
+        if (win.tile_rect) {
+            const { x, y, width, height } = win.tile_rect;
+            meta.move_resize_frame(true, x, y, width, height);
+            win.requested_rect = win.tile_rect.clone();
+            // Its first frame may still have another size
+            win.conceal_until_placed();
+        }
     }
 
     /** Applies changes that were made to the tile of a window while it had yet to be shown */
