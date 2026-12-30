@@ -404,6 +404,11 @@ export class AutoTiler {
             via_overview = false;
         }
 
+        if (this.strips) {
+            this.drop_on_strip(ext, win, cursor, [monitor, workspace]);
+            return;
+        }
+
         const attach_mon = () => {
             const attach_to = this.largest_on_workspace(ext, monitor, workspace);
             if (attach_to) {
@@ -452,6 +457,30 @@ export class AutoTiler {
         } else {
             this.detach_window(ext, win.entity);
             attach_mon();
+        }
+    }
+
+    /** Swaps a window with the one that it was dropped on, or moves it to another strip */
+    private drop_on_strip(ext: Ext, win: ShellWindow, cursor: Rectangle, id: [number, number]) {
+        const fork = this.get_parent_fork(win.entity);
+        if (!this.strips || !fork) return;
+
+        let onto: ShellWindow | null = null;
+        for (const found of ext.windows_at_pointer(cursor, id[0], id[1])) {
+            if (found !== win && this.attached.contains(found.entity)) {
+                onto = found;
+                break;
+            }
+        }
+
+        if (fork.monitor !== id[0] || fork.workspace !== id[1]) {
+            win.ignore_detach = true;
+            this.detach_window(ext, win.entity);
+            this.strips.insert(ext, win, id, onto?.entity);
+        } else if (onto && (win.stack === null || win.stack !== onto.stack)) {
+            this.attach_swap(ext, win.entity, onto.entity);
+        } else {
+            this.tile(ext, fork, fork.area);
         }
     }
 

@@ -220,7 +220,16 @@ export class Tiler {
 
                     if (ext.auto_tiler) {
                         const s = ext.auto_tiler.find_stack(focused.entity);
-                        if (s) {
+                        const strips = ext.auto_tiler.strips;
+                        if (strips && (s?.[1].inner as NodeStack | undefined)?.entities.length !== 1 && s) {
+                            strips.unstack(ext, focused, direction === Direction.Left || direction === Direction.Up);
+                            this.overlay_watch(ext, focused);
+                            this.moving = false;
+                            place_pointer();
+                            return;
+                        }
+
+                        if (s && !strips) {
                             this.move_from_stack(ext, s, focused, direction);
                             this.moving = false;
                             place_pointer();
@@ -430,13 +439,7 @@ export class Tiler {
 
                 if (!fork || !window) return;
 
-                const workspace_id = ext.workspace_id(window);
-
-                const toplevel = ext.auto_tiler.forest.find_toplevel(workspace_id);
-
-                if (!toplevel) return;
-
-                const topfork = ext.auto_tiler.forest.forks.get(toplevel);
+                const topfork = ext.auto_tiler.get_toplevel_fork(this.window);
 
                 if (!topfork) return;
 
@@ -465,7 +468,8 @@ export class Tiler {
                 resize(mov1, callback);
                 resize(mov2, callback);
 
-                ext.auto_tiler.forest.arrange(ext, fork.workspace);
+                if (ext.auto_tiler.strips) ext.auto_tiler.tile(ext, fork, fork.area);
+                else ext.auto_tiler.forest.arrange(ext, fork.workspace);
 
                 ext.register_fn(() => ext.set_overlay(window.rect()));
             }
@@ -539,7 +543,20 @@ export class Tiler {
 
         const at = ext.auto_tiler;
         if (at) {
-            if (move_to instanceof ShellWindow) {
+            if (at.strips && move_to instanceof ShellWindow) {
+                const [from, to] = [at.get_parent_fork(focused.entity), at.get_parent_fork(move_to.entity)];
+                const same_strip = from && to && from.monitor === to.monitor && from.workspace === to.workspace;
+
+                if (same_strip && move_to.stack === null) {
+                    at.attach_swap(ext, focused.entity, move_to.entity);
+                } else {
+                    focused.ignore_detach = true;
+                    at.detach_window(ext, focused.entity);
+                    at.attach_to_window(ext, move_to, focused, { auto: 0 }, stack_from_left);
+                }
+
+                watching = focused;
+            } else if (move_to instanceof ShellWindow) {
                 // Check if we are moving onto a stack, and if so, move into the stack.
                 const stack_info = at.find_stack(move_to.entity);
                 if (stack_info) {

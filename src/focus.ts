@@ -26,16 +26,39 @@ export class FocusSelector {
         return null;
     }
 
+    /** Selects a window on the same strip, which may be out of view, or else one on another display */
+    private beside(
+        ext: Ext,
+        direction: (a: ShellWindow, b: Array<ShellWindow>) => Array<ShellWindow>,
+        window: ShellWindow | null,
+        side: -1 | 1,
+    ): ShellWindow | null {
+        const focused = window ?? ext.focus_window();
+        if (!focused) return null;
+
+        const neighbor = ext.auto_tiler?.strips?.neighbor(ext, focused.entity, side);
+        if (neighbor) return neighbor;
+
+        if (neighbor === null) {
+            const monitor = focused.meta.get_monitor();
+            const elsewhere = (a: ShellWindow, b: Array<ShellWindow>) =>
+                direction(a, b.filter((win) => win.meta.get_monitor() !== monitor));
+            return this.select(ext, elsewhere, focused);
+        }
+
+        return this.select(ext, direction, focused);
+    }
+
     down(ext: Ext, window: ShellWindow | null): ShellWindow | null {
         return this.select(ext, window_down, window);
     }
 
     left(ext: Ext, window: ShellWindow | null): ShellWindow | null {
-        return this.select(ext, window_left, window);
+        return this.beside(ext, window_left, window, -1);
     }
 
     right(ext: Ext, window: ShellWindow | null): ShellWindow | null {
-        return this.select(ext, window_right, window);
+        return this.beside(ext, window_right, window, 1);
     }
 
     up(ext: Ext, window: ShellWindow | null): ShellWindow | null {

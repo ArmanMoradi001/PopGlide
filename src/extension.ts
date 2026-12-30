@@ -1481,7 +1481,7 @@ export class Ext extends Ecs.System<ExtEvent> {
 
                     let windowless = this.auto_tiler.largest_on_workspace(this, monitor, workspace) === null;
 
-                    if (attach_to === null) {
+                    if (attach_to === null && !this.auto_tiler.strips) {
                         if (fork.left.inner.kind === 2 && fork.right?.inner.kind === 2) {
                             let attaching = fork.left.is_window(entity)
                                 ? fork.right.inner.entity
@@ -1499,6 +1499,9 @@ export class Ext extends Ecs.System<ExtEvent> {
                         area.y += this.gap_outer;
                         area.width -= this.gap_outer * 2;
                         area.height -= this.gap_outer * 2;
+                    } else if (attach_to && this.auto_tiler.strips) {
+                        // Swaps places with this window
+                        [area, monitor_attachment] = [attach_to.meta.get_frame_rect(), true];
                     } else if (attach_to) {
                         const is_sibling = this.auto_tiler.windows_are_siblings(entity, attach_to.entity);
 
@@ -1826,6 +1829,8 @@ export class Ext extends Ecs.System<ExtEvent> {
                     }
                 }
             }
+
+            this.auto_tiler.strips?.on_workspaces_changed();
 
             // Fix phantom apps in dash
             for (const window of this.windows.values()) {
@@ -2483,6 +2488,29 @@ export class Ext extends Ecs.System<ExtEvent> {
         }
 
         const forest = this.auto_tiler.forest;
+
+        if (this.auto_tiler.strips) {
+            this.displays = [primary_display, updated];
+
+            // One change of monitors is reported multiple times
+            const pending = this.displays_updating !== null;
+            if (this.displays_updating !== null) GLib.source_remove(this.displays_updating);
+            this.displays_updating = null;
+
+            if (!pending && old_displays.size === updated.size) {
+                this.auto_tiler.strips.layout_all(this);
+                return;
+            }
+
+            // Delay actions in case of temporary connection loss
+            this.displays_updating = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
+                this.displays_updating = null;
+                this.auto_tiler?.strips?.on_monitors_changed(this);
+                return false;
+            });
+
+            return;
+        }
 
         if (old_displays.size === updated.size) {
             update_tiling();

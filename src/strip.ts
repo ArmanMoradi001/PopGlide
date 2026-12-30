@@ -109,14 +109,91 @@ export class Strips {
         }
     }
 
+    /** Moves a window out of its stack, to the tile before or after it */
+    unstack(ext: Ext, win: ShellWindow, before: boolean) {
+        const strip = this.find(win.entity);
+        if (!strip) return;
+
+        const tiles = this.tiles(strip);
+        const position = this.position(tiles, win.entity);
+        const inner = tiles[position]?.inner;
+        if (inner?.kind !== 3 || inner.entities.length < 2) return;
+
+        Node.stack_remove(this.tiler.forest, inner, win.entity);
+        win.stack = null;
+        tiles.splice(before ? position : position + 1, 0, Node.Node.window(win.entity));
+
+        this.rebuild(strip, tiles);
+        this.scroll_to(strip, win.entity);
+        this.layout(ext, strip);
+    }
+
     /** Scrolls to a window if it is out of view */
     reveal(ext: Ext, window: Entity) {
         const strip = this.find(window);
         if (strip && this.scroll_to(strip, window)) this.layout(ext, strip);
     }
 
+    /** Finds the window to the left or right, which may be out of view.
+     *
+     * Returns null at the ends of the strip, or undefined if the window is not on a strip.
+     */
+    neighbor(ext: Ext, window: Entity, direction: -1 | 1): ShellWindow | null | undefined {
+        const strip = this.find(window);
+        if (!strip) return undefined;
+
+        const column = this.column_of(strip, window);
+        if (column === -1) return undefined;
+
+        const tiles = this.column_tiles(strip.columns[column]);
+        const row = this.position(tiles, window);
+
+        // The first tile of a column is above the others, which are beside each other
+        let next: Node.Node | undefined = row > 0 && row + direction > 0 ? tiles[row + direction] : undefined;
+        if (!next && strip.columns[column + direction]) {
+            next = this.column_tiles(strip.columns[column + direction])[0];
+        }
+
+        return next ? this.window_of(ext, next) : null;
+    }
+
     layout_all(ext: Ext) {
         for (const strip of this.strips.values()) this.layout(ext, strip);
+    }
+
+    /** Moves the windows of monitors which no longer exist to the primary monitor */
+    on_monitors_changed(ext: Ext) {
+        const monitors = global.display.get_n_monitors();
+        const primary = global.display.get_primary_monitor();
+
+        for (const [key, strip] of [...this.strips]) {
+            if (strip.id[0] < monitors) continue;
+
+            const id: Id = [primary, strip.id[1]];
+            const target = this.strips.get(`${id}`) ?? { id, columns: [], scroll: 0 };
+            const tiles = [...this.tiles(target), ...this.tiles(strip)];
+
+            for (const column of strip.columns) this.delete_column(column);
+            this.strips.delete(key);
+
+            this.strips.set(`${id}`, target);
+            this.rebuild(target, tiles);
+        }
+
+        this.layout_all(ext);
+    }
+
+    /** Updates workspace indexes after workspaces were added, removed, or moved */
+    on_workspaces_changed() {
+        const strips = [...this.strips.values()];
+        this.strips.clear();
+
+        for (const strip of strips) {
+            const fork = strip.columns.length > 0 ? this.tiler.forest.forks.get(strip.columns[0]) : null;
+            if (!fork) continue;
+            strip.id = [fork.monitor, fork.workspace];
+            this.strips.set(`${strip.id}`, strip);
+        }
     }
 
     /** Shows every window that was out of view */
@@ -372,6 +449,14 @@ export class Strips {
             tile === null ? [] : tile.inner.kind === 1 ? this.column_tiles(tile.inner.entity) : [tile];
 
         return [...branch(fork.left), ...branch(fork.right)];
+    }
+
+    private window_of(ext: Ext, tile: Node.Node): ShellWindow | null {
+        const inner = tile.inner;
+        if (inner.kind !== 3) return ext.windows.get(inner.entity);
+
+        const stack = this.tiler.forest.stacks.get(inner.idx);
+        return ext.windows.get(stack ? stack.active : inner.entities[0]);
     }
 
     private *windows(ext: Ext, strip: Strip): IterableIterator<ShellWindow> {
