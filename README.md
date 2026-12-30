@@ -1,6 +1,6 @@
-# Pop Shell: Scrolling Edition
+# PopGlide
 
-A fork of [Pop Shell](https://github.com/pop-os/shell) that brings a Hyprland-like, keyboard-driven workflow to GNOME. Windows are tiled in columns that scroll sideways, so a workspace never runs out of room.
+A GNOME Shell extension built on the [Pop Shell](https://github.com/pop-os/shell) codebase, reshaped into a Hyprland-like, keyboard-driven workflow. Windows are tiled in columns that scroll sideways, so a workspace never runs out of room.
 
 ![GNOME Shell 50](https://img.shields.io/badge/GNOME%20Shell-50-4a86cf)
 ![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
@@ -16,11 +16,11 @@ A fork of [Pop Shell](https://github.com/pop-os/shell) that brings a Hyprland-li
 
 **[Read the user guide](GUIDE.md)** for all shortcuts, settings and troubleshooting.
 
-> This is an unofficial fork. It is not affiliated with or supported by System76.
+> PopGlide is an independent project derived from Pop Shell's code, not a fork that tracks upstream changes. It is not affiliated with or supported by System76.
 
 ## Why
 
-Tiling extensions usually keep splitting the screen until every window is too small to use. This fork shows up to four tiled windows at a time and scrolls to the rest, while you keep the GNOME desktop you already have: its panel, overview, settings and extensions.
+Tiling extensions usually keep splitting the screen until every window is too small to use. PopGlide shows up to four tiled windows at a time and scrolls to the rest, while you keep the GNOME desktop you already have: its panel, overview, settings and extensions.
 
 ## Features
 
@@ -49,15 +49,15 @@ Tiling extensions usually keep splitting the screen until every window is too sm
 
 ## Compatibility
 
-Developed and tested on **GNOME Shell 50** with Wayland, on Ubuntu 26.04. The extension metadata also allows GNOME 45 to 49, as in the original project, but this fork has not been tested on them.
+Developed and tested on **GNOME Shell 50** with Wayland, on Ubuntu 26.04. The extension metadata also allows GNOME 45 to 49, as in Pop Shell, but PopGlide has not been tested on them.
 
 ## Installation
 
 You need `git`, GNU Make and TypeScript (`npm install -g typescript`).
 
 ```sh
-git clone https://github.com/<your-username>/<your-repository>.git
-cd <your-repository>
+git clone https://github.com/ArmanMoradi001/PopGlide.git
+cd PopGlide
 make all
 make install
 ```
@@ -70,9 +70,9 @@ gnome-extensions enable pop-shell@system76.com
 
 Press `Super` + `Y` to turn tiling on.
 
-- This replaces an existing installation of Pop Shell for your user, because it has the same extension ID.
+- PopGlide keeps the `pop-shell@system76.com` extension ID, so it replaces an existing installation of Pop Shell for your user.
 - Ubuntu's Tiling Assistant is paused while tiling is on, and started again when you turn it off. Disable any other tiling extension first.
-- Do not use `make local-install` from the original instructions. It permanently changes your GNOME shortcuts, which this fork does not need.
+- Do not use `make local-install` from the original instructions. It permanently changes your GNOME shortcuts, which PopGlide does not need.
 
 ### Uninstall
 
@@ -98,7 +98,9 @@ CPU use is relative to one core.
 
 ## What is different from Pop Shell
 
-| | Pop Shell | This fork |
+PopGlide started from Pop Shell's codebase, but its layout, GNOME integration and behavior have changed substantially. The extension ID, settings schema, config directory and log prefix still carry the Pop Shell name from that origin.
+
+| | Pop Shell | PopGlide |
 | --- | --- | --- |
 | Layout | Splits the focused window | Scrolling columns; the original layout is optional |
 | New windows | Tiled after they are shown | Tiled before they are shown, on GNOME 50 |
@@ -140,7 +142,7 @@ Bug reports are most useful with your GNOME version, the applications involved, 
 
 ## Credits
 
-Based on [Pop Shell](https://github.com/pop-os/shell) by [System76](https://system76.com) and its contributors. The scrolling layout is inspired by [Hyprland](https://hypr.land) and other scrolling window managers.
+PopGlide is developed and maintained by [Arman Moradi](https://github.com/ArmanMoradi001) at [github.com/ArmanMoradi001/PopGlide](https://github.com/ArmanMoradi001/PopGlide). It is built on the [Pop Shell](https://github.com/pop-os/shell) codebase by [System76](https://system76.com) and its contributors, and remains licensed under the GPL-3.0. Its scrolling layout and desktop behavior are new work, inspired by [Hyprland](https://hypr.land) and other scrolling window managers.
 
 ## License
 

@@ -1,6 +1,8 @@
 # User Guide
 
-How to use Pop Shell with the scrolling layout. For installation, see the [README](README.md#installation).
+How to use PopGlide with the scrolling layout. For installation, see the [README](README.md#installation).
+
+PopGlide is built on the Pop Shell codebase, but works very differently. Its extension ID and settings schema still carry the Pop Shell name.
 
 - [First steps](#first-steps)
 - [Turning it on and off](#turning-it-on-and-off)
@@ -22,11 +24,11 @@ How to use Pop Shell with the scrolling layout. For installation, see the [READM
 
 ## Turning it on and off
 
-Press `Super` + `Y`, or use the **Tile Windows** switch in the Pop Shell menu in the top bar.
+Press `Super` + `Y`, or use the **Tile Windows** switch in the PopGlide menu in the top bar.
 
-While tiling is off, you have your original desktop back: your own GNOME settings and shortcuts, and the tiling that comes with your system, such as dragging a window to the edge of the screen or `Super` + `←` `→`. Pop Shell only keeps `Super` + `Y` and the launcher shortcut.
+While tiling is off, you have your original desktop back: your own GNOME settings and shortcuts, and the tiling that comes with your system, such as dragging a window to the edge of the screen or `Super` + `←` `→`. PopGlide only keeps `Super` + `Y` and the launcher shortcut.
 
-On Ubuntu, this includes the Tiling Assistant extension. Pop Shell pauses it while its own tiling is on, and starts it again when you turn that off. If you disabled Tiling Assistant yourself, it stays disabled.
+On Ubuntu, this includes the Tiling Assistant extension. PopGlide pauses it while its own tiling is on, and starts it again when you turn that off. If you disabled Tiling Assistant yourself, it stays disabled.
 
 ## Shortcuts
 
@@ -125,18 +127,18 @@ To always float an application, add it to `~/.config/pop-shell/config.json`:
 
 `class` and `title` are regular expressions, and `title` is optional. To find the class of a window, press `Alt` + `F2`, enter `lg`, and open the **Windows** tab. Log out and back in to apply the change.
 
-You can also pick windows under **Floating Window Exceptions** in the Pop Shell menu.
+You can also pick windows under **Floating Window Exceptions** in the PopGlide menu.
 
 ## Settings
 
-The Pop Shell icon in the top bar has the common settings: tiling, the border around the focused window, and gaps.
+The PopGlide icon in the top bar has the common settings: tiling, the border around the focused window, and gaps.
 
 Two more are available from a terminal:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `scrolling-layout` | `true` | Use scrolling columns. If `false`, windows are split like in the original Pop Shell |
-| `desktop-mode` | `true` | Adjust GNOME settings while tiling is on, as listed below. If `false`, Pop Shell keeps its shortcuts while tiling is off, and does not pause Tiling Assistant |
+| `desktop-mode` | `true` | Adjust GNOME settings while tiling is on, as listed below. If `false`, PopGlide keeps its shortcuts while tiling is off, and does not pause Tiling Assistant |
 
 For example, to use the original layout:
 
@@ -160,7 +162,7 @@ These GNOME settings are changed while tiling is on. Your own values are saved f
 
 Empty workspaces disappear when you turn tiling off, because GNOME manages them again.
 
-To also remove the Pop Shell icon and its shortcuts, disable the extension:
+To also remove the top-bar indicator and its shortcuts, disable the extension:
 
 ```sh
 gnome-extensions disable pop-shell@system76.com
@@ -172,7 +174,7 @@ gnome-extensions disable pop-shell@system76.com
 
 **Two extensions seem to compete.** Tiling Assistant is paused automatically. Disable any other tiling extension yourself.
 
-**The original tiling did not come back after uninstalling.** Tiling has to be turned off before Pop Shell is removed. To start Tiling Assistant by hand:
+**The original tiling did not come back after uninstalling.** Tiling has to be turned off before PopGlide is removed. To start Tiling Assistant by hand:
 
 ```sh
 gnome-extensions enable tiling-assistant@ubuntu.com
