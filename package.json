@@ -1,3 +1,6 @@
 {
-    "type": "module"
+    "name": "popglide",
+    "type": "module",
+    "author": "Arman Moradi",
+    "repository": "https://github.com/ArmanMoradi001/PopGlide"
 }
