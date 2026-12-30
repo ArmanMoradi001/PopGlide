@@ -91,6 +91,9 @@ export class ShellWindow {
 
     private fit_check: SignalID | null = null;
 
+    /** Area and time at which the window was last released from its tile */
+    private left_tile: null | [Rectangle, number] = null;
+
     /** False if this window is on a column which has been scrolled out of view */
     in_view: boolean = true;
 
@@ -440,6 +443,21 @@ export class ShellWindow {
                 return false;
             });
         });
+    }
+
+    /** Records that the window is about to have its own area again */
+    leave_tile(rect: Rectangular) {
+        this.left_tile = [Rect.Rectangle.from_meta(rect), GLib.get_monotonic_time()];
+    }
+
+    /** The area that the window has on its own, even if it has yet to return to it */
+    untiled_rect(): Rectangle {
+        if (this.left_tile) {
+            const [rect, time] = this.left_tile;
+            if (GLib.get_monotonic_time() - time < 1000000) return rect.clone();
+        }
+
+        return this.rect();
     }
 
     /** An image of a fixed size, which is shown while an application is loading */

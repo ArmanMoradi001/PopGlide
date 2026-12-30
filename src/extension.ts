@@ -955,7 +955,7 @@ export class Ext extends Ecs.System<ExtEvent> {
             if (!this.auto_tiler.attached.contains(window)) {
                 this.windows.with(window, (w) => {
                     if (w.prev_rect === null) {
-                        w.prev_rect = w.awaiting_first_frame ? this.floating_rect() : w.meta.get_frame_rect();
+                        w.prev_rect = w.awaiting_first_frame ? this.floating_rect() : w.untiled_rect();
                     }
                 });
             }
@@ -968,6 +968,7 @@ export class Ext extends Ecs.System<ExtEvent> {
         this.windows.with(win, (window) => {
             window.tile_rect = null;
             if (window.prev_rect && !window.ignore_detach) {
+                window.leave_tile(window.prev_rect);
                 this.register(Events.window_move(this, window, window.prev_rect));
                 window.prev_rect = null;
             }
