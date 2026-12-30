@@ -1,6 +1,6 @@
 {
-    "name": "Pop Shell",
-    "description": "Pop Shell",
+    "name": "PopGlide",
+    "description": "Scrolling column tiling for GNOME Shell, built on the Pop Shell codebase",
     "version": 2,
     "uuid": "pop-shell@system76.com",
     "settings-schema": "org.gnome.shell.extensions.pop-shell",

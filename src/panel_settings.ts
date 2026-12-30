@@ -30,7 +30,7 @@ export class Indicator {
     entry_gaps: any;
 
     constructor(ext: Ext) {
-        this.button = new Button(0.0, _('Pop Shell Settings'));
+        this.button = new Button(0.0, _('PopGlide Settings'));
 
         const path = get_current_path();
         ext.button = this.button;
@@ -113,12 +113,7 @@ function menu_separator(text: any): any {
 function settings_button(menu: any): any {
     let item = new PopupMenuItem(_('View All'));
     item.connect('activate', () => {
-        let path: string | null = GLib.find_program_in_path('pop-shell-shortcuts');
-        if (path) {
-            spawn([path]);
-        } else {
-            spawn(['xdg-open', 'https://support.system76.com/articles/pop-keyboard-shortcuts/']);
-        }
+        spawn(['xdg-open', 'https://github.com/ArmanMoradi001/PopGlide/blob/main/GUIDE.md#shortcuts']);
 
         menu.close();
     });
@@ -160,12 +155,7 @@ function shortcuts(menu: any): any {
     let item = new PopupBaseMenuItem();
     item.add_child(widget);
     item.connect('activate', () => {
-        let path: string | null = GLib.find_program_in_path('pop-shell-shortcuts');
-        if (path) {
-            spawn([path]);
-        } else {
-            spawn(['xdg-open', 'https://support.system76.com/articles/pop-keyboard-shortcuts/']);
-        }
+        spawn(['xdg-open', 'https://github.com/ArmanMoradi001/PopGlide/blob/main/GUIDE.md#shortcuts']);
 
         menu.close();
     });
