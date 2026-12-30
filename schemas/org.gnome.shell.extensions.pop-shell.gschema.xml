@@ -300,11 +300,6 @@
             <summary>Desktop settings to restore when the extension is disabled</summary>
         </key>
 
-        <key type="u" name="max-windows-per-workspace">
-            <default>4</default>
-            <summary>Maximum number of tiles on each display of a workspace; 0 for no limit</summary>
-        </key>
-
         <key type="as" name="pop-switch-to-workspace-1">
             <default><![CDATA[['<Super>1']]]></default>
             <summary>Switch to workspace 1</summary>

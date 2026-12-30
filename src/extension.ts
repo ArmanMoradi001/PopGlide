@@ -1352,7 +1352,7 @@ export class Ext extends Ecs.System<ExtEvent> {
                     }
                 }
 
-                if (nearest_window === null || auto_tiler.is_full(this, [monitor, index])) {
+                if (nearest_window === null) {
                     auto_tiler.attach_to_workspace(this, win, [monitor, index]);
                 } else {
                     auto_tiler.attach_to_window(this, nearest_window, win, { src }, false);

@@ -1,4 +1,3 @@
-import { WORKSPACES } from './desktop_mode.js';
 import * as ecs from './ecs.js';
 import * as lib from './lib.js';
 import * as log from './log.js';
@@ -174,74 +173,16 @@ export class AutoTiler {
         return false;
     }
 
-    /** Whether a monitor + workspace has reached the maximum number of tiles */
-    is_full(ext: Ext, id: [number, number]): boolean {
-        const max = ext.settings.max_windows_per_workspace();
-        return max !== 0 && this.forest.count_tiles(id) >= max;
-    }
-
-    /** Finds the next workspace with room for another tile on the same monitor */
-    private find_space(ext: Ext, [monitor, workspace]: [number, number]): [number, number] | null {
-        if (!this.is_full(ext, [monitor, workspace])) return [monitor, workspace];
-
-        // Every workspace is the same on this monitor
-        if (ext.should_ignore_workspace(monitor)) return null;
-
-        const wom = global.workspace_manager;
-        const total = wom.get_n_workspaces();
-
-        for (let i = 1; i < total; i += 1) {
-            const id: [number, number] = [monitor, (workspace + i) % total];
-            // Prefer a new workspace over wrapping around to an earlier one
-            if (id[1] < workspace && this.can_add_workspace(ext, total)) break;
-            if (!this.is_full(ext, id)) return id;
-        }
-
-        if (this.can_add_workspace(ext, total)) {
-            return [monitor, wom.append_new_workspace(false, global.get_current_time()).index()];
-        }
-
-        return null;
-    }
-
-    /** The fixed workspaces may not have been created yet when the extension is being enabled */
-    private can_add_workspace(ext: Ext, total: number): boolean {
-        return ext.settings.desktop_mode() && total < WORKSPACES;
-    }
-
-    /** Tile a window onto a workspace, or the next one if it is full
-     *
-     * If `prefer` is on that workspace, it is chosen over other windows of the same size.
-     */
-    attach_to_workspace(ext: Ext, win: ShellWindow, id: [number, number], prefer: ShellWindow | null = null) {
+    /** Tile a window onto a workspace */
+    attach_to_workspace(ext: Ext, win: ShellWindow, id: [number, number]) {
         if (ext.should_ignore_workspace(id[0])) {
             id = [id[0], 0];
-        }
-
-        const space = this.find_space(ext, id);
-
-        if (!space) {
-            const onto = prefer ?? this.largest_on_workspace(ext, id[0], id[1]);
-            if (onto) {
-                if (onto.stack === null) this.create_stack(ext, onto);
-                if (this.attach_to_window(ext, onto, win, { auto: 0 })) return;
-            }
-        } else if (space[1] !== id[1]) {
-            id = space;
-            prefer = null;
-
-            // Recorded first so that this is not mistaken for a move made by the user
-            ext.monitors.insert(win.entity, id);
-            win.known_workspace = id[1];
-            win.meta.change_workspace_by_index(id[1], false);
-
-            if (!ext.arranging) ext.register_fn(() => win.activate(false));
         }
 
         const toplevel = this.forest.find_toplevel(id);
 
         if (toplevel) {
-            const onto = this.forest.largest_window_on(ext, toplevel, prefer);
+            const onto = this.forest.largest_window_on(ext, toplevel);
             if (onto) {
                 if (this.attach_to_window(ext, onto, win, { auto: 0 })) {
                     return;
@@ -256,8 +197,8 @@ export class AutoTiler {
      *
      * ## Implementation Notes
      *
-     * - If the focused window is stacked, or there is no window limit, tiles onto the focused window
-     * - Otherwise splits the largest window, so that the limited number of tiles have an even size
+     * - First tries to tile onto the focused window
+     * - Then tries to tile onto a monitor
      *
      * `id` is the monitor + workspace to tile on, for windows that have yet to be placed on one.
      */
@@ -272,8 +213,6 @@ export class AutoTiler {
         if (result.kind == ERR) {
             log.debug(`attach to workspace: ${result.value}`);
             this.attach_to_workspace(ext, win, id);
-        } else if (result.value.stack === null && ext.settings.max_windows_per_workspace() !== 0) {
-            this.attach_to_workspace(ext, win, id, result.value);
         } else {
             log.debug(`attaching to window ${win.entity}`);
             this.attach_to_window(ext, result.value, win, { auto: 0 });
@@ -420,7 +359,7 @@ export class AutoTiler {
         const attach_mon = () => {
             const attach_to = this.largest_on_workspace(ext, monitor, workspace);
             if (attach_to) {
-                this.attach_to_workspace(ext, win, [monitor, workspace]);
+                this.attach_to_window(ext, attach_to, win, { auto: 0 });
             } else {
                 this.attach_to_monitor(ext, win, [monitor, workspace], ext.settings.smart_gaps());
             }
@@ -461,15 +400,6 @@ export class AutoTiler {
             this.detach_window(ext, win.entity);
             this.attach_to_monitor(ext, win, [monitor, workspace], ext.settings.smart_gaps());
         } else if (attach_to) {
-            const from = this.forest.find_toplevel([fork.monitor, fork.workspace]);
-            const to = this.forest.find_toplevel([monitor, workspace]);
-
-            if (from !== to && this.is_full(ext, [monitor, workspace])) {
-                this.detach_window(ext, win.entity);
-                this.attach_to_workspace(ext, win, [monitor, workspace]);
-                return;
-            }
-
             this.place_or_stack(ext, win, attach_to, cursor);
         } else {
             this.detach_window(ext, win.entity);
