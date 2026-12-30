@@ -1043,7 +1043,8 @@ export class Ext extends Ecs.System<ExtEvent> {
                     is_same_space &&
                     !this.contains_tag(compare.entity, Tags.Floating) &&
                     compare.is_maximized() &&
-                    win.entity[0] !== compare.entity[0]
+                    win.entity[0] !== compare.entity[0] &&
+                    !compare.is_desktop()
                 ) {
                     compare.meta.unmaximize(Meta.MaximizeFlags.BOTH);
                 }
@@ -1566,6 +1567,9 @@ export class Ext extends Ecs.System<ExtEvent> {
 
     /** Handle window maximization notifications */
     on_maximize(win: Window.ShellWindow) {
+        // Raising desktop icons would cover every window, and take all of their input
+        if (win.is_desktop()) return;
+
         if (win.is_maximized()) {
             // Raise maximized to top so stacks won't appear over them.
             const actor = win.meta.get_compositor_private();

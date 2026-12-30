@@ -325,6 +325,8 @@ export class ShellWindow {
                 wm_class = this.name(ext);
             }
 
+            if (this.is_desktop()) return false;
+
             const role = this.meta.get_role();
 
             // Quake-style terminals such as Tilix's quake mode.
@@ -366,6 +368,17 @@ export class ShellWindow {
     may_decorate(): boolean {
         const xid = this.xid();
         return xid ? xprop.may_decorate(xid) : false;
+    }
+
+    /** Desktop icons are a maximized window which must remain below all others.
+     *
+     * It is a normal window on Wayland until the extension it belongs to has recognized it.
+     */
+    is_desktop(): boolean {
+        return (
+            this.meta.window_type === Meta.WindowType.DESKTOP ||
+            this.meta.get_wm_class()?.startsWith('com.rastersoft.ding') === true
+        );
     }
 
     /** Whether the window has a different area than its tile, and has not already refused that tile. */
