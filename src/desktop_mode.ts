@@ -35,7 +35,7 @@ const TRANSITIONAL = [7, 8];
 
 const DISABLED = 'disabled-extensions';
 
-/** Time given to GNOME Shell for starting or stopping extensions, before checking on them */
+/** Time given to GNOME Shell for starting or stopping an extension, before checking on it */
 const SETTLE_MS = 150;
 
 const MAX_ATTEMPTS = 30;
@@ -177,58 +177,92 @@ export function is_restarting(uuid: string): boolean {
     return SHELL_VERSION >= 46 && extension_state(uuid) === ACTIVE;
 }
 
+/** Rivals which are paused, and whether GNOME Shell has stopped them since */
+const paused: Map<string, { stopped: boolean }> = new Map();
+
+/** Stops another extension, without GNOME Shell being involved.
+ *
+ * When the extension manager disables an extension, it also restarts each one that was enabled after it. That
+ * includes docks, and Ubuntu Dock does not survive this when Dash to Dock is enabled too.
+ *
+ * The extension manager may still stop or start the extension while it is paused, such as for the lock screen.
+ * This has no effect until it is resumed.
+ */
+function pause(uuid: string) {
+    const target = (Main as any).extensionManager.lookup(uuid)?.stateObj;
+    if (!target || paused.has(uuid)) return;
+
+    try {
+        target.disable();
+    } catch (why) {
+        log.error(`failed to pause ${uuid}: ${why}`);
+    }
+
+    const status = { stopped: false };
+    paused.set(uuid, status);
+
+    // These shadow the methods of its class
+    target.enable = () => {
+        status.stopped = false;
+    };
+    target.disable = () => {
+        status.stopped = true;
+    };
+}
+
+/** Starts an extension that was paused. If GNOME Shell has stopped it since, then starting it is left to GNOME Shell. */
+async function resume(uuid: string) {
+    const stopped = paused.get(uuid)?.stopped;
+    paused.delete(uuid);
+
+    const target = (Main as any).extensionManager.lookup(uuid)?.stateObj;
+    if (!target) return;
+
+    delete target.enable;
+    delete target.disable;
+
+    try {
+        if (!stopped) await target.enable();
+    } catch (why) {
+        log.error(`failed to resume ${uuid}: ${why}`);
+    }
+}
+
 /** Switches between the desktop settings for tiling, and those of the user.
  *
  * Other tiling extensions override some of the same settings. They have to be stopped before the settings are
- * saved, and may only start after the settings were restored. As extensions start and stop asynchronously, only
- * one change is made at a time, and the latest request is applied once it has completed.
+ * saved, and may only start after the settings were restored. As extensions start asynchronously, the latest
+ * request is applied once that has completed.
  */
 export class DesktopMode {
     private settings: settings.ExtensionSettings;
-
-    private uuid: string;
 
     /** Whether tiling is turned on */
     private active: boolean = false;
 
     private source: number | null = null;
 
-    /** Remaining attempts at stopping or starting other extensions */
+    /** Remaining attempts at waiting for GNOME Shell to start or stop a rival */
     private attempts: number = 0;
 
-    constructor(ext_settings: settings.ExtensionSettings, uuid: string) {
+    /** Whether paused extensions are being started again */
+    private resuming: boolean = false;
+
+    constructor(ext_settings: settings.ExtensionSettings) {
         this.settings = ext_settings;
-        this.uuid = uuid;
     }
 
     set_active(active: boolean) {
         this.active = active;
         this.attempts = MAX_ATTEMPTS;
-
-        // Applied immediately if possible, so that windows are not arranged twice
-        if (!this.in_transition()) {
-            if (!this.wants_tiling()) restore(this.settings);
-            else if (this.running_rivals().length === 0) apply(this.settings);
-        }
-
-        this.schedule(SETTLE_MS);
+        this.update();
     }
 
     private wants_tiling(): boolean {
         return this.active && this.settings.desktop_mode();
     }
 
-    private running_rivals(): Array<string> {
-        return RIVALS.filter((uuid) => extension_state(uuid) === ACTIVE);
-    }
-
-    /** Whether GNOME Shell is currently starting or stopping an extension that matters to us */
-    private in_transition(): boolean {
-        return [this.uuid, ...RIVALS].some((uuid) => TRANSITIONAL.includes(extension_state(uuid) ?? 0));
-    }
-
     private schedule(delay: number) {
-        if (this.source !== null) GLib.source_remove(this.source);
         this.source = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this.source = null;
             this.update();
@@ -237,55 +271,53 @@ export class DesktopMode {
     }
 
     private update() {
-        const ext: any = this.settings.ext;
+        // Called again once they have started
+        if (this.resuming) return;
 
-        if (this.attempts > 0 && this.in_transition()) {
+        if (this.source !== null) {
+            GLib.source_remove(this.source);
+            this.source = null;
+        }
+
+        this.unblock();
+
+        if (!this.wants_tiling()) {
+            restore(this.settings);
+            if (paused.size > 0) this.resume_rivals();
+            return;
+        }
+
+        if (this.attempts > 0 && RIVALS.some((uuid) => TRANSITIONAL.includes(extension_state(uuid) ?? 0))) {
             this.attempts -= 1;
             this.schedule(SETTLE_MS);
             return;
         }
 
-        const paused: Array<string> = ext.get_strv(PAUSED);
-
-        if (this.wants_tiling()) {
-            const rivals = this.running_rivals();
-            if (rivals.length === 0 || this.attempts === 0) {
-                apply(this.settings);
-                return;
-            }
-
-            ext.set_strv(PAUSED, [...new Set([...paused, ...rivals])]);
-            this.set_blocked(rivals, true);
-        } else {
-            restore(this.settings);
-
-            const stopped = paused.filter((uuid) => ![null, ACTIVE].includes(extension_state(uuid)));
-            if (stopped.length === 0 || this.attempts === 0) {
-                if (paused.length > 0) ext.reset(PAUSED);
-                return;
-            }
-
-            this.set_blocked(stopped, false);
-        }
-
-        // Verifies the result
-        this.attempts -= 1;
-        this.schedule(SETTLE_MS);
+        RIVALS.filter((uuid) => extension_state(uuid) === ACTIVE).forEach(pause);
+        apply(this.settings);
     }
 
-    /** Stops or starts extensions, through the list of extensions that are disabled regardless of being enabled.
-     *
-     * The methods of the extension manager change two settings at once. GNOME Shell handles each on its own, and
-     * may lose track of which extensions are enabled when these overlap.
-     */
-    private set_blocked(uuids: Array<string>, block: boolean) {
+    private resume_rivals() {
+        this.resuming = true;
+        Promise.all([...paused.keys()].map(resume)).then(() => {
+            this.resuming = false;
+            if (this.wants_tiling()) this.update();
+        });
+    }
+
+    /** Earlier versions paused extensions by adding them to the disabled extensions, which is undone here */
+    private unblock() {
+        const ext: any = this.settings.ext;
+        const blocked: Array<string> = ext.get_strv(PAUSED);
+        if (blocked.length === 0) return;
+
+        ext.reset(PAUSED);
+
         const shell: any = (global as any).settings;
         const disabled: Array<string> = shell.get_strv(DISABLED);
-        const others = disabled.filter((uuid) => !uuids.includes(uuid));
-        const wanted = block ? [...others, ...uuids] : others;
-
-        // The setting is already as wanted, but was not followed. It is changed back first, to be noticed.
-        const unchanged = uuids.every((uuid) => disabled.includes(uuid) === block);
-        shell.set_strv(DISABLED, unchanged ? (block ? others : [...others, ...uuids]) : wanted);
+        shell.set_strv(
+            DISABLED,
+            disabled.filter((uuid) => !blocked.includes(uuid)),
+        );
     }
 }

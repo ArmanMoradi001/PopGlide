@@ -116,7 +116,7 @@ export class Ext extends Ecs.System<ExtEvent> {
     /** Manage interactions with GSettings */
     settings: Settings.ExtensionSettings = new Settings.ExtensionSettings();
 
-    desktop_mode: desktop_mode.DesktopMode = new desktop_mode.DesktopMode(this.settings, UUID);
+    desktop_mode: desktop_mode.DesktopMode = new desktop_mode.DesktopMode(this.settings);
 
     // Widgets
 
