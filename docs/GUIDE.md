@@ -1,6 +1,6 @@
 # User Guide
 
-How to use PopGlide with the scrolling layout. For installation, see the [README](README.md#installation).
+How to use PopGlide with the scrolling layout. For installation, see the [README](../README.md#installation).
 
 PopGlide is built on the Pop Shell codebase, but works very differently. Its extension ID and settings schema still carry the Pop Shell name.
 

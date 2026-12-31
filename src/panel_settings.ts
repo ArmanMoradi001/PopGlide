@@ -113,7 +113,7 @@ function menu_separator(text: any): any {
 function settings_button(menu: any): any {
     let item = new PopupMenuItem(_('View All'));
     item.connect('activate', () => {
-        spawn(['xdg-open', 'https://github.com/ArmanMoradi001/PopGlide/blob/main/GUIDE.md#shortcuts']);
+        spawn(['xdg-open', 'https://github.com/ArmanMoradi001/PopGlide/blob/main/docs/GUIDE.md#shortcuts']);
 
         menu.close();
     });
@@ -155,7 +155,7 @@ function shortcuts(menu: any): any {
     let item = new PopupBaseMenuItem();
     item.add_child(widget);
     item.connect('activate', () => {
-        spawn(['xdg-open', 'https://github.com/ArmanMoradi001/PopGlide/blob/main/GUIDE.md#shortcuts']);
+        spawn(['xdg-open', 'https://github.com/ArmanMoradi001/PopGlide/blob/main/docs/GUIDE.md#shortcuts']);
 
         menu.close();
     });

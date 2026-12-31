@@ -14,7 +14,7 @@ A GNOME Shell extension built on the [Pop Shell](https://github.com/pop-os/shell
 └─────────┴────┴────┘       └─────────┴────┴────┘
 ```
 
-**[Read the user guide](GUIDE.md)** for all shortcuts, settings and troubleshooting.
+**[Read the user guide](docs/GUIDE.md)** for all shortcuts, settings and troubleshooting.
 
 > PopGlide is an independent project derived from Pop Shell's code, not a fork that tracks upstream changes. It is not affiliated with or supported by System76.
 

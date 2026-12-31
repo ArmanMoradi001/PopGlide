@@ -23,7 +23,7 @@ $(info UUID is "$(UUID)")
 
 .PHONY: all clean install zip-file
 
-sources = src/*.ts *.css
+sources = src/*.ts styles/*.css
 
 all: depcheck compile
 
